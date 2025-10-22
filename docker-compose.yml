@@ -1,0 +1,37 @@
+
+services:
+  server:
+    build:
+      context: ./vv-dash-server
+    container_name: vv-dash-server
+    ports:
+      - "9000:9000"
+    volumes:
+      - ./vv-dash-server:/app
+      - /home/dpnm/sangwoo/dataset/vv-video/:/app/vv-video
+    restart: unless-stopped
+    networks:
+      - dash_network
+  client:
+    build:
+      context: ./vv-dash-client
+    container_name: vv-dash-client
+    command: ["--tag", "test"]
+    volumes:
+      - ./vv-dash-client:/app
+    shm_size: '1g'
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [compute, utility, graphics]
+    depends_on:
+      - server
+    networks:
+      - dash_network
+
+networks:
+  dash_network:
+    driver: bridge

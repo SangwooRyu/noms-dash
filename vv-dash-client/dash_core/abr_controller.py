@@ -1,0 +1,269 @@
+
+import time
+import asyncio
+import numpy as np
+from dash_core.mpd_structure import Representation
+
+class ABRController:
+    def __init__(self, config, representations):
+        self.config = config
+        self.reps = sorted(representations, key=lambda r: r.bandwidth)
+
+        self.fps_threshold = self.config.FPS_THRESHOLD
+        self.prev_dec_buf_level = 0.0
+        self.prev_ren_buf_level = 0.0
+
+        self.last_selected_rep_id = self.reps[0].id
+
+    def select_representation_by_throughput(self, current_bandwidth_bps):
+        usable_bandwidth = current_bandwidth_bps * 0.8
+        
+        best_rep = self.reps[0]
+        for rep in self.reps:
+            if rep.bandwidth <= usable_bandwidth:
+                best_rep = rep
+            else:
+                break
+        
+        # print(f"  [ABR Ctrl] Usable BW: {usable_bandwidth/1e6:.2f} Mbps -> "
+        #       f"Selected Quality: '{best_rep.id}' ({best_rep.bandwidth/1e6:.2f} Mbps)")
+        self.last_selected_rep_id = best_rep.id
+        return best_rep
+    
+    def select_representation_hyb(self, current_bandwidth_bps, current_fps, download_buf_level, dec_buf_level, ren_buf_level):
+        # print(current_bandwidth_bps/1e6, current_fps, download_buf_level, dec_buf_level, ren_buf_level)
+
+        # Calculate delta of decoding and rendering buffer
+        dec_buf_delta = dec_buf_level - self.prev_dec_buf_level
+        ren_buf_delta = ren_buf_level - self.prev_ren_buf_level
+        self.prev_dec_buf_level = dec_buf_level
+        self.prev_ren_buf_level = ren_buf_level
+
+        # Check FPS
+        if current_fps < self.fps_threshold:
+            rep = self.reps[0]
+            self.last_selected_rep_id = rep.id
+            return rep
+
+        # Check possible decoder/render bottleneck
+        is_decoder_lag = dec_buf_level > 0.7 and dec_buf_delta > 0
+        is_renderer_lag = ren_buf_level > 0.7 and ren_buf_delta > 0
+        if is_decoder_lag or is_renderer_lag:
+            rep = self.get_lower_representation()
+            self.last_selected_rep_id = rep.id
+            return rep
+
+        # Check buffer level
+        if download_buf_level < 0.2:
+            rep = self.get_lower_representation()
+            self.last_selected_rep_id = rep.id
+            return rep
+
+        # Check throughput
+        return self.select_representation_by_throughput(current_bandwidth_bps)
+
+    def select_representation_by_level(self, level):
+        return self.reps[level]
+    
+    def get_lower_representation(self):
+        current_rep_id = int(self.last_selected_rep_id)
+        current_rep_id -= 1
+        if current_rep_id < 0:
+            current_rep_id = 0
+        return self.reps[current_rep_id]
+
+    
+class DualAdaptationEngine:
+    def __init__(self, config, repres, client_ref):
+        self.config = config
+        self.repres = repres
+        self.client = client_ref
+
+        self.use_fixed_segment = self.config.USE_FIXED_SEGMENT
+
+        self.abr_controller = ABRController(config, repres)
+
+        self.interaction_thres = {
+            'trans_speed': self.config.CAM_TRANSL_THRES,
+            'rot_speed': self.config.CAM_ROT_THRES,
+        }
+
+        self.current_state = 'STARTUP' # 'STARTUP' or 'INTERACTION' or 'VOD'
+        self.watcher_task = None
+
+        # Metrics
+        self.cur_cam_metric = None
+        self.cur_fps = 0.0
+        self.cur_dec_buf_ratio = 0
+        self.cur_ren_buf_ratio = 0
+
+        # For helper
+        self.cam_update_interval = self.config.CAM_UPDATE_INTERVAL
+        self.cam_last_update_time = 0
+        self.prev_extrinsic = None
+        self.prev_distance = None
+
+        self.last_interaction_time = None
+        self.interaction_cooldown = self.config.INTERACTION_COOLDOWN
+        self.fps_threshold = self.config.FPS_THRESHOLD
+
+    def start_watcher(self):
+        if self.watcher_task is None:
+            self.watcher_task = asyncio.create_task(self._watcher_task())
+
+    async def stop_watcher(self):
+        if self.watcher_task:
+            self.watcher_task.cancel()
+            try:
+                await self.watcher_task
+            except asyncio.CancelledError:
+                pass
+            self.watcher_task = None
+    
+    def notify_playback_started(self):
+        if self.current_state == "STARTUP":
+            self.current_state = "VOD"
+
+    async def _watcher_task(self):
+        while True:
+            try:
+                is_interacting = self.check_interaction(self.cur_cam_metric)
+                
+                if is_interacting:
+                    self.last_interaction_time = time.time()
+                    if self.current_state != "INTERACTION":
+                        task_to_cancel = self.client.get_current_download_task()
+                        if task_to_cancel:
+                            task_to_cancel.cancel()
+                
+                elif self.current_state != "STARTUP" and self.current_state != "INTERACTION":
+                    if self.cur_fps < self.fps_threshold:
+                        task_to_cancel = self.client.get_current_download_task()
+                        if task_to_cancel:
+                            task_to_cancel.cancel()
+                
+                await asyncio.sleep(0.1)
+                
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                await asyncio.sleep(1)
+
+    # Main functions
+    # Return: target segment size, need_flush_buffer, current_state
+    def decide_segment_size(self, download_buffer_level):
+        now = time.time()
+        need_flush = False
+
+        # Interacting mode
+        is_interacting = self.check_interaction(self.cur_cam_metric)
+        if is_interacting:
+            self.last_interaction_time = now
+            if self.current_state != 'INTERACTION':
+                print('[Client] Convert to INTERACTION mode!')
+                self.current_state = 'INTERACTION'
+                need_flush = True
+        elif self.current_state == 'INTERACTION':
+            idle_time = now - self.last_interaction_time
+
+            if idle_time >= self.interaction_cooldown:
+                print('[Client] Convert to VOD mode!')
+                self.current_state = 'VOD'
+                self.last_interaction_time = None
+    
+        if self.use_fixed_segment > 0:
+            return self.use_fixed_segment, need_flush, self.current_state
+
+        if self.current_state == 'STARTUP':
+            return 30, False, self.current_state
+        
+        if self.current_state == 'INTERACTION':
+            return 30, need_flush, self.current_state
+
+        # Probably VOD mode
+        # Buffering is slow or buffer level is low
+        # print(self.cur_fps, download_buffer_level, self.cur_dec_buf_ratio, self.cur_ren_buf_ratio)
+        if self.cur_fps < self.fps_threshold or download_buffer_level < 0.2:
+
+            return 30, False, self.current_state
+        
+        # Buffer is more than 60% full
+        if download_buffer_level > 0.6:
+            return 300, False, self.current_state
+
+        # Normal
+        return 120, False, self.current_state
+    
+    def get_next_decision(self, current_bandwidth_bps, buffer_size):
+        download_buffer_ratio = buffer_size / self.client.max_buf_size
+        chosen_s_size, need_flush, current_state = self.decide_segment_size(download_buffer_ratio)
+        
+        # specific_abr_controller = self.abr_controllers[chosen_s_size]
+        # chosen_representation = specific_abr_controller.select_representation_by_throughput(current_bandwidth_bps)
+        chosen_representation = self.abr_controller.select_representation_hyb(current_bandwidth_bps, 
+                                                                                  self.cur_fps, 
+                                                                                  download_buffer_ratio, 
+                                                                                  self.cur_dec_buf_ratio, 
+                                                                                  self.cur_ren_buf_ratio)
+
+        return chosen_s_size, chosen_representation, need_flush, current_state
+    
+    # Helper Functions
+    def update_client_status(self, ext, fps, d_buf_size, r_buf_size):
+        cam_updated, cam_metric = self.cam_movement_update(ext)
+        if cam_updated:
+            self.cur_cam_metric = cam_metric
+        self.cur_fps = fps
+        self.cur_dec_buf_ratio = d_buf_size / self.config.DECODE_BUFFER_SIZE
+        self.cur_ren_buf_ratio = r_buf_size / self.config.RENDER_BUFFER_SIZE
+
+    def check_interaction(self, cam_metric):
+        if cam_metric is None:
+            return False
+        
+        trans_speed = cam_metric.get('trans_speed', 0)
+        rot_speed = cam_metric.get('rot_speed', 0)
+
+        if (trans_speed > self.interaction_thres['trans_speed'] or
+                rot_speed > self.interaction_thres['rot_speed']):
+            return True
+        return False  
+    
+    def cam_movement_update(self, extrinsic):
+        current_time = time.time()
+
+        if current_time - self.cam_last_update_time < self.cam_update_interval:
+            return False, {}
+        
+        if self.prev_extrinsic is None:
+            self.last_update_time = current_time
+            self.prev_extrinsic = extrinsic
+            return False, {}
+        
+        dt = current_time - self.cam_last_update_time
+        
+        R_cur = extrinsic[:3, :3]
+        t_cur = extrinsic[:3, 3]
+        eye_cur = -np.dot(R_cur.T, t_cur)
+
+        R_prev = self.prev_extrinsic[:3, :3]
+        t_prev = self.prev_extrinsic[:3, 3]
+        eye_prev = -np.dot(R_prev.T, t_prev)
+
+        delta_R = np.dot(R_cur, R_prev.T)
+        trace = np.trace(delta_R)
+        theta_rad = np.arccos(np.clip((trace - 1) / 2.0, -1.0, 1.0))
+        rot_speed = np.degrees(theta_rad) / dt
+
+        move_dist = np.linalg.norm(eye_cur - eye_prev)
+        trans_speed = move_dist / dt
+
+        # print(f"Trans: {trans_speed:6.1f} u/s | Rot: {rot_speed:6.1f} deg/s")
+
+        self.cam_last_update_time = current_time
+        self.prev_extrinsic = extrinsic
+
+        return True, {
+            'trans_speed': trans_speed,
+            'rot_speed': rot_speed
+        }
