@@ -3,7 +3,7 @@
 class Config:
     HEADLESS = True
 
-    TOTAL_FRAMES_TO_PLAY = 4500 #  5 times of 900 frame video
+    TOTAL_FRAMES_TO_PLAY = 1800 #  4500 = 5 times of 900 frame video
     TIMEOUT_SECONDS = 10.0 # timeout on the end of the video
 
     # Target data name to receive
@@ -25,12 +25,14 @@ class Config:
     CAM_ROT_THRES = 15.0
 
     # ABR Config
-    USE_FIXED_SEGMENT = 0 # 0 to auto, else 30, 120 or 300
+    ABR_MODE = 'BUFFER' # 'THROUGHPUT' or 'BUFFER' or 'CUSTOM'
+    USE_FIXED_QUALITY = -1 # -1 to auto, else 0, 1, 2, 3
+    USE_FIXED_SEGMENT = 120 # 0 to auto, else 30, 120 or 300
     INTERACTION_COOLDOWN = 5.0
     CAM_UPDATE_INTERVAL = 0.5
-    FPS_THRESHOLD = 20 # FPS below this is considered severe bottleneck
+    FPS_THRESHOLD = 25 # FPS below this is considered severe bottleneck
 
     # Renderer config
-    BBOX_UPDATE_INTERVAL = 30 # frame
+    BBOX_UPDATE_INTERVAL = 30 # frame. Required when HEADLESS = False
     DECODE_BUFFER_SIZE = 16
     RENDER_BUFFER_SIZE = 16
