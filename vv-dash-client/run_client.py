@@ -57,9 +57,9 @@ async def main(config):
 async def process_frames(comm_manager, renderer):
     pending_data = None
     pending_dsize = None
-    frame_duration = 1 / comm_manager.target_fps # config.MAX_FPS
+    # frame_duration = 1 / comm_manager.target_fps # config.MAX_FPS
     while True:
-        start_time = time.time()
+        # start_time = time.time()
 
         if pending_data is None:
             data, dsize = comm_manager.get_next_frame()
@@ -77,15 +77,17 @@ async def process_frames(comm_manager, renderer):
         ext, fps, d_buf_size, r_buf_size = renderer.get_status()
         comm_manager.update_client_status(ext, fps, d_buf_size, r_buf_size)
 
-        elapsed_time = time.time() - start_time
-        sleep_time = frame_duration - elapsed_time
-        if sleep_time > 0:
-            await asyncio.sleep(sleep_time)
-        else:
-            await asyncio.sleep(0)
+        # elapsed_time = time.time() - start_time
+        # sleep_time = frame_duration - elapsed_time
+        # if sleep_time > 0:
+        #     await asyncio.sleep(sleep_time)
+        # else:
+        await asyncio.sleep(0)
 
 async def render_frames(comm_manager, renderer, total_frames_to_play):
+    frame_duration = 1 / comm_manager.target_fps # config.MAX_FPS
     while True:
+        start_time = time.time()
         render_info = renderer.render()
 
         if render_info and render_info['frame_nr'] == 0:
@@ -94,7 +96,12 @@ async def render_frames(comm_manager, renderer, total_frames_to_play):
         if render_info and render_info['frame_nr'] > total_frames_to_play:
             break
 
-        await asyncio.sleep(0)
+        elapsed_time = time.time() - start_time
+        sleep_time = frame_duration - elapsed_time
+        if sleep_time > 0:
+            await asyncio.sleep(sleep_time)
+        else:
+            await asyncio.sleep(0)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

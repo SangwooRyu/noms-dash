@@ -8,6 +8,8 @@ class ABRController:
     def __init__(self, config, representations):
         self.config = config
         self.reps = sorted(representations, key=lambda r: r.bandwidth)
+        
+        self.use_fixed_quality = self.config.USE_FIXED_QUALITY
 
         self.fps_threshold = self.config.FPS_THRESHOLD
         self.prev_dec_buf_level = 0.0
@@ -15,7 +17,12 @@ class ABRController:
 
         self.last_selected_rep_id = self.reps[0].id
 
+        self.buffer_thres = [0, 0.2, 0.5, 0.8]
+
     def select_representation_by_throughput(self, current_bandwidth_bps):
+        if self.use_fixed_quality >= 0:
+            return self.reps[self.use_fixed_quality]
+
         usable_bandwidth = current_bandwidth_bps * 0.8
         
         best_rep = self.reps[0]
@@ -30,8 +37,30 @@ class ABRController:
         self.last_selected_rep_id = best_rep.id
         return best_rep
     
-    def select_representation_hyb(self, current_bandwidth_bps, current_fps, download_buf_level, dec_buf_level, ren_buf_level):
+    def select_representation_by_buffer(self, download_buf_level):
+        if self.use_fixed_quality >= 0:
+            return self.reps[self.use_fixed_quality]
+        
+        print('1')
+        best_rep = self.reps[0]
+        for i, rep in enumerate(self.reps):
+            required_buffer_ratio = self.buffer_thresholds[i]
+            print('2')
+            if download_buf_level >= required_buffer_ratio:
+                best_rep = rep
+                print('3')
+            else:
+                break
+        print('4')
+
+        self.last_selected_rep_id = best_rep.id
+        return best_rep
+    
+    def select_representation_custom(self, current_bandwidth_bps, current_fps, download_buf_level, dec_buf_level, ren_buf_level, state):
         # print(current_bandwidth_bps/1e6, current_fps, download_buf_level, dec_buf_level, ren_buf_level)
+
+        if self.use_fixed_quality >= 0:
+            return self.reps[self.use_fixed_quality]
 
         # Calculate delta of decoding and rendering buffer
         dec_buf_delta = dec_buf_level - self.prev_dec_buf_level
@@ -39,9 +68,14 @@ class ABRController:
         self.prev_dec_buf_level = dec_buf_level
         self.prev_ren_buf_level = ren_buf_level
 
+        # Signals
+        fps_low = current_fps < self.fps_threshold
+        client_bottleneck = (dec_buf_level > 0.7 and dec_buf_delta > 0) or (ren_buf_level > 0.7 and ren_buf_delta > 0)
+        network_low_buffer = download_buf_level < 0.2
+
         # Check FPS
         if current_fps < self.fps_threshold:
-            rep = self.reps[0]
+            rep = self.get_lower_representation()
             self.last_selected_rep_id = rep.id
             return rep
 
@@ -54,7 +88,7 @@ class ABRController:
             return rep
 
         # Check buffer level
-        if download_buf_level < 0.2:
+        if download_buf_level < self.buffer_thres[0]:
             rep = self.get_lower_representation()
             self.last_selected_rep_id = rep.id
             return rep
@@ -81,6 +115,7 @@ class DualAdaptationEngine:
 
         self.use_fixed_segment = self.config.USE_FIXED_SEGMENT
 
+        self.abr_mode = config.ABR_MODE
         self.abr_controller = ABRController(config, repres)
 
         self.interaction_thres = {
@@ -197,14 +232,18 @@ class DualAdaptationEngine:
     def get_next_decision(self, current_bandwidth_bps, buffer_size):
         download_buffer_ratio = buffer_size / self.client.max_buf_size
         chosen_s_size, need_flush, current_state = self.decide_segment_size(download_buffer_ratio)
-        
-        # specific_abr_controller = self.abr_controllers[chosen_s_size]
-        # chosen_representation = specific_abr_controller.select_representation_by_throughput(current_bandwidth_bps)
-        chosen_representation = self.abr_controller.select_representation_hyb(current_bandwidth_bps, 
-                                                                                  self.cur_fps, 
-                                                                                  download_buffer_ratio, 
-                                                                                  self.cur_dec_buf_ratio, 
-                                                                                  self.cur_ren_buf_ratio)
+
+        if self.abr_mode == 'BUFFER':
+            chosen_representation = self.abr_controller.select_representation_by_buffer(download_buffer_ratio)
+        elif self.abr_mode == 'CUSTOM':
+            chosen_representation = self.abr_controller.select_representation_custom(current_bandwidth_bps, 
+                                                                                    self.cur_fps, 
+                                                                                    download_buffer_ratio, 
+                                                                                    self.cur_dec_buf_ratio, 
+                                                                                    self.cur_ren_buf_ratio,
+                                                                                    current_state)
+        else: # Default Throughput based
+            chosen_representation = self.abr_controller.select_representation_by_throughput(current_bandwidth_bps)
 
         return chosen_s_size, chosen_representation, need_flush, current_state
     
