@@ -1,17 +1,5 @@
 
 services:
-  server:
-    build:
-      context: ./vv-dash-server
-    container_name: vv-dash-server
-    ports:
-      - "9000:9000"
-    volumes:
-      - ./vv-dash-server:/app
-      - /home/dpnm/sangwoo/dataset/vv-video/:/app/vv-video
-    restart: unless-stopped
-    networks:
-      - dash_network
   client:
     build:
       context: ./vv-dash-client
@@ -28,10 +16,24 @@ services:
               count: all
               capabilities: [compute, utility, graphics]
     depends_on:
-      - server
+      - net-em
+    network_mode: "service:net-em"
+
+  net-em:
+    build:
+      context: ./net-em
+    container_name: net-em
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - ./net-em/traces:/traces:ro
+    command:
+      - /traces/default.txt
     networks:
       - dash_network
+    restart: unless-stopped
 
 networks:
   dash_network:
-    driver: bridge
+    external: true
+    name: dash_network

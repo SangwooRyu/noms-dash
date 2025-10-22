@@ -25,7 +25,7 @@ class Config:
     CAM_ROT_THRES = 15.0
 
     # ABR Config
-    ABR_MODE = 'CUSTOM' # 'THROUGHPUT' or 'BUFFER' or 'CUSTOM'
+    ABR_MODE = 'THROUGHPUT' # 'THROUGHPUT' or 'BUFFER' or 'CUSTOM'
     USE_FIXED_QUALITY = -1 # -1 to auto, else 0, 1, 2, 3
     USE_FIXED_SEGMENT = 120 # 0 to auto, else 30, 120 or 300
     INTERACTION_COOLDOWN = 5.0
