@@ -25,14 +25,18 @@ class Config:
     CAM_ROT_THRES = 15.0
 
     # ABR Config
-    ABR_MODE = 'BUFFER' # 'THROUGHPUT' or 'BUFFER' or 'CUSTOM'
+    ABR_MODE = 'CUSTOM' # 'THROUGHPUT' or 'BUFFER' or 'CUSTOM'
     USE_FIXED_QUALITY = -1 # -1 to auto, else 0, 1, 2, 3
     USE_FIXED_SEGMENT = 120 # 0 to auto, else 30, 120 or 300
     INTERACTION_COOLDOWN = 5.0
     CAM_UPDATE_INTERVAL = 0.5
     FPS_THRESHOLD = 25 # FPS below this is considered severe bottleneck
+    FPS_DROP_THRESHOLD = 5.0
 
-    # Renderer config
+    # Decoder Config
+    NUM_DECODE_PROCESS = 4
+
+    # Renderer Config
     BBOX_UPDATE_INTERVAL = 30 # frame. Required when HEADLESS = False
     DECODE_BUFFER_SIZE = 16
     RENDER_BUFFER_SIZE = 16

@@ -11,7 +11,11 @@ class ABRController:
         
         self.use_fixed_quality = self.config.USE_FIXED_QUALITY
 
+        self.prev_fps = 30.0
+
         self.fps_threshold = self.config.FPS_THRESHOLD
+        self.fps_drop_threshold = self.config.FPS_DROP_THRESHOLD
+
         self.prev_dec_buf_level = 0.0
         self.prev_ren_buf_level = 0.0
 
@@ -41,17 +45,13 @@ class ABRController:
         if self.use_fixed_quality >= 0:
             return self.reps[self.use_fixed_quality]
         
-        print('1')
         best_rep = self.reps[0]
         for i, rep in enumerate(self.reps):
-            required_buffer_ratio = self.buffer_thresholds[i]
-            print('2')
+            required_buffer_ratio = self.buffer_thres[i]
             if download_buf_level >= required_buffer_ratio:
                 best_rep = rep
-                print('3')
             else:
                 break
-        print('4')
 
         self.last_selected_rep_id = best_rep.id
         return best_rep
@@ -68,33 +68,29 @@ class ABRController:
         self.prev_dec_buf_level = dec_buf_level
         self.prev_ren_buf_level = ren_buf_level
 
+        fps_diff = self.prev_fps - current_fps
+        self.prev_fps = current_fps
+
         # Signals
         fps_low = current_fps < self.fps_threshold
+        fps_drop = fps_diff > self.fps_drop_threshold
         client_bottleneck = (dec_buf_level > 0.7 and dec_buf_delta > 0) or (ren_buf_level > 0.7 and ren_buf_delta > 0)
-        network_low_buffer = download_buf_level < 0.2
+        low_buffer = download_buf_level < self.buffer_thres[0]
 
-        # Check FPS
-        if current_fps < self.fps_threshold:
-            rep = self.get_lower_representation()
-            self.last_selected_rep_id = rep.id
-            return rep
+        # In interaction mode, give more weights to FPS
+        if state == 'INTERACTION':
+            if fps_low or fps_drop or client_bottleneck:
+                self.last_selected_rep_id = self.reps[0].id
+                return self.reps[0]
+        else:
+            if fps_low or fps_drop or client_bottleneck or low_buffer:
+                rep = self.get_lower_representation()
+                self.last_selected_rep_id = rep.id
+                return rep
 
-        # Check possible decoder/render bottleneck
-        is_decoder_lag = dec_buf_level > 0.7 and dec_buf_delta > 0
-        is_renderer_lag = ren_buf_level > 0.7 and ren_buf_delta > 0
-        if is_decoder_lag or is_renderer_lag:
-            rep = self.get_lower_representation()
-            self.last_selected_rep_id = rep.id
-            return rep
-
-        # Check buffer level
-        if download_buf_level < self.buffer_thres[0]:
-            rep = self.get_lower_representation()
-            self.last_selected_rep_id = rep.id
-            return rep
-
-        # Check throughput
-        return self.select_representation_by_throughput(current_bandwidth_bps)
+        # Default: Improve
+        rep = self.get_higher_representation()
+        return rep
 
     def select_representation_by_level(self, level):
         return self.reps[level]
@@ -105,7 +101,13 @@ class ABRController:
         if current_rep_id < 0:
             current_rep_id = 0
         return self.reps[current_rep_id]
-
+    
+    def get_higher_representation(self):
+        current_rep_id = int(self.last_selected_rep_id)
+        current_rep_id += 1
+        if current_rep_id >= len(self.reps):
+            current_rep_id = len(self.reps) - 1
+        return self.reps[current_rep_id]
     
 class DualAdaptationEngine:
     def __init__(self, config, repres, client_ref):

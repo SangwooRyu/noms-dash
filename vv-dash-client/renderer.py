@@ -25,7 +25,7 @@ class Renderer:
 
         self.decoding_manager = mp.Manager()
         self.decoding_q = self.decoding_manager.Queue()
-        self.decoding_pool = mp.Pool(processes=4)
+        self.decoding_pool = mp.Pool(processes=self.config.NUM_DECODE_PROCESS)
 
         self.smm = SharedMemoryManager()
         self.smm.start() # Start Shared Memory Manager
