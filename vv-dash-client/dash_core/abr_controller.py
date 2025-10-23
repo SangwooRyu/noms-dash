@@ -13,7 +13,7 @@ class ABRController:
 
         self.prev_fps = 30.0
 
-        self.fps_threshold = self.config.FPS_THRESHOLD
+        self.fps_warning = self.config.FPS_WARNING
         self.fps_drop_threshold = self.config.FPS_DROP_THRESHOLD
 
         self.prev_dec_buf_level = 0.0
@@ -72,7 +72,7 @@ class ABRController:
         self.prev_fps = current_fps
 
         # Signals
-        fps_low = current_fps < self.fps_threshold
+        fps_low = current_fps < self.fps_warning
         fps_drop = fps_diff > self.fps_drop_threshold
         client_bottleneck = (dec_buf_level < 0.3 and dec_buf_delta < 0) or (ren_buf_level < 0.3 and ren_buf_delta < 0)
         low_buffer = download_buf_level < self.buffer_thres[0]
@@ -88,10 +88,19 @@ class ABRController:
                 self.last_selected_rep_id = rep.id
                 return rep
 
-        # Default: Improve
-        rep = self.get_higher_representation()
-        self.last_selected_rep_id = rep.id
-        return rep
+        # Default: Improve if bandwidth enough, stay if not
+        higher_rep = self.get_higher_representation()
+        current_rep = self.reps[int(self.last_selected_rep_id)]
+
+        if current_rep.id == higher_rep.id:
+             return current_rep
+        
+        usable_bandwidth = current_bandwidth_bps * 0.8 
+        if higher_rep.bandwidth <= usable_bandwidth:
+            self.last_selected_rep_id = higher_rep.id
+            return higher_rep
+        else:
+            return current_rep
 
     def select_representation_by_level(self, level):
         return self.reps[level]
@@ -143,7 +152,8 @@ class DualAdaptationEngine:
 
         self.last_interaction_time = None
         self.interaction_cooldown = self.config.INTERACTION_COOLDOWN
-        self.fps_threshold = self.config.FPS_THRESHOLD
+        self.fps_warning = self.config.FPS_WARNING
+        self.fps_danger = self.config.FPS_DANGER
 
     def start_watcher(self):
         if self.watcher_task is None:
@@ -175,7 +185,7 @@ class DualAdaptationEngine:
                             task_to_cancel.cancel()
                 
                 elif self.current_state != "STARTUP" and self.current_state != "INTERACTION":
-                    if self.cur_fps < self.fps_threshold:
+                    if self.cur_fps < self.fps_danger:
                         task_to_cancel = self.client.get_current_download_task()
                         if task_to_cancel:
                             task_to_cancel.cancel()
@@ -221,7 +231,7 @@ class DualAdaptationEngine:
         # Probably VOD mode
         # Buffering is slow or buffer level is low
         # print(self.cur_fps, download_buffer_level, self.cur_dec_buf_ratio, self.cur_ren_buf_ratio)
-        if self.cur_fps < self.fps_threshold or download_buffer_level < 0.2:
+        if self.cur_fps < self.fps_warning or download_buffer_level < 0.2:
 
             return 30, False, self.current_state
         

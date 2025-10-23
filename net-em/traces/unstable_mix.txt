@@ -1,0 +1,121 @@
+# (Time (s), BW)
+# --- Cycle 1 (0-25s) ---
+0,100mbit
+10,200mbit
+15,400mbit
+20,600mbit
+# --- Cycle 2 (25-50s) ---
+25,100mbit
+35,200mbit
+40,400mbit
+45,600mbit
+# --- Cycle 3 (50-75s) ---
+50,100mbit
+60,200mbit
+65,400mbit
+70,600mbit
+# --- Cycle 4 (75-100s) ---
+75,100mbit
+85,200mbit
+90,400mbit
+95,600mbit
+# --- Cycle 5 (100-125s) ---
+100,100mbit
+110,200mbit
+115,400mbit
+120,600mbit
+# --- Cycle 6 (125-150s) ---
+125,100mbit
+135,200mbit
+140,400mbit
+145,600mbit
+# --- Cycle 7 (150-175s) ---
+150,100mbit
+160,200mbit
+165,400mbit
+170,600mbit
+# --- Cycle 8 (175-200s) ---
+175,100mbit
+185,200mbit
+190,400mbit
+195,600mbit
+# --- Cycle 9 (200-225s) ---
+200,100mbit
+210,200mbit
+215,400mbit
+220,600mbit
+# --- Cycle 10 (225-250s) ---
+225,100mbit
+235,200mbit
+240,400mbit
+245,600mbit
+# --- Cycle 11 (250-275s) ---
+250,100mbit
+260,200mbit
+265,400mbit
+270,600mbit
+# --- Cycle 12 (275-300s) ---
+275,100mbit
+285,200mbit
+290,400mbit
+295,600mbit
+# --- Cycle 13 (300-325s) ---
+300,100mbit
+310,200mbit
+315,400mbit
+320,600mbit
+# --- Cycle 14 (325-350s) ---
+325,100mbit
+335,200mbit
+340,400mbit
+345,600mbit
+# --- Cycle 15 (350-375s) ---
+350,100mbit
+360,200mbit
+365,400mbit
+370,600mbit
+# --- Cycle 16 (375-400s) ---
+375,100mbit
+385,200mbit
+390,400mbit
+395,600mbit
+# --- Cycle 17 (400-425s) ---
+400,100mbit
+410,200mbit
+415,400mbit
+420,600mbit
+# --- Cycle 18 (425-450s) ---
+425,100mbit
+435,200mbit
+440,400mbit
+445,600mbit
+# --- Cycle 19 (450-475s) ---
+450,100mbit
+460,200mbit
+465,400mbit
+470,600mbit
+# --- Cycle 20 (475-500s) ---
+475,100mbit
+485,200mbit
+490,400mbit
+495,600mbit
+# --- Cycle 21 (500-525s) ---
+500,100mbit
+510,200mbit
+515,400mbit
+520,600mbit
+# --- Cycle 22 (525-550s) ---
+525,100mbit
+535,200mbit
+540,400mbit
+545,600mbit
+# --- Cycle 23 (550-575s) ---
+550,100mbit
+560,200mbit
+565,400mbit
+570,600mbit
+# --- Cycle 24 (575-600s) ---
+575,100mbit
+585,200mbit
+590,400mbit
+595,600mbit

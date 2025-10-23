@@ -3,7 +3,7 @@
 class BandwidthMeter:
     def __init__(self, alpha=0.2):
         self.alpha = alpha
-        self.bandwidth_bps = None
+        self.bandwidth_bps = 100000000 # 100 Mbps
 
     def update(self, current_bps):
         if current_bps > 0:

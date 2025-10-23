@@ -30,7 +30,8 @@ class Config:
     USE_FIXED_SEGMENT = 120 # 0 to auto, else 30, 120 or 300
     INTERACTION_COOLDOWN = 5.0
     CAM_UPDATE_INTERVAL = 0.5
-    FPS_THRESHOLD = 20 # FPS below this is considered severe bottleneck
+    FPS_WARNING = 25
+    FPS_DANGER = 20  # FPS below this is considered severe bottleneck
     FPS_DROP_THRESHOLD = 5.0
 
     # Decoder Config
@@ -40,4 +41,4 @@ class Config:
     BBOX_UPDATE_INTERVAL = 30 # frame. Required when HEADLESS = False
     DECODE_BUFFER_SIZE = 32
     RENDER_BUFFER_SIZE = 32
-    FPS_TICK = 2.0
+    FPS_TICK = 1.0
