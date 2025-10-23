@@ -210,7 +210,7 @@ class Renderer:
     def fps_tick(self, end_ts):
         self.last_second_frame_ts.append(end_ts)
 
-        while self.last_second_frame_ts and end_ts - self.last_second_frame_ts[0] > 1.0:
+        while self.last_second_frame_ts and end_ts - self.last_second_frame_ts[0] > self.config.FPS_TICK:
             self.last_second_frame_ts.popleft()
 
     def get_fps(self):

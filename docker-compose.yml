@@ -4,17 +4,17 @@ services:
     build:
       context: ./vv-dash-client
     container_name: vv-dash-client
-    command: ["--tag", "test"]
+    command: ["--tag", "abr"]
     volumes:
       - ./vv-dash-client:/app
-    shm_size: '1g'
+    shm_size: '2g'
     deploy:
       resources:
         reservations:
           devices:
             - driver: nvidia
               count: all
-              capabilities: [compute, utility, graphics]
+              capabilities: [gpu, compute, utility, graphics]
     depends_on:
       - net-em
     network_mode: "service:net-em"

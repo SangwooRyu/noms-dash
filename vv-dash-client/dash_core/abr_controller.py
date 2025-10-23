@@ -74,7 +74,7 @@ class ABRController:
         # Signals
         fps_low = current_fps < self.fps_threshold
         fps_drop = fps_diff > self.fps_drop_threshold
-        client_bottleneck = (dec_buf_level > 0.7 and dec_buf_delta > 0) or (ren_buf_level > 0.7 and ren_buf_delta > 0)
+        client_bottleneck = (dec_buf_level < 0.3 and dec_buf_delta < 0) or (ren_buf_level < 0.3 and ren_buf_delta < 0)
         low_buffer = download_buf_level < self.buffer_thres[0]
 
         # In interaction mode, give more weights to FPS
@@ -90,6 +90,7 @@ class ABRController:
 
         # Default: Improve
         rep = self.get_higher_representation()
+        self.last_selected_rep_id = rep.id
         return rep
 
     def select_representation_by_level(self, level):
