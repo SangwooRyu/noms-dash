@@ -74,16 +74,16 @@ class ABRController:
         # Signals
         fps_low = current_fps < self.fps_warning
         fps_drop = fps_diff > self.fps_drop_threshold
-        client_bottleneck = (dec_buf_level < 0.3 and dec_buf_delta < 0) or (ren_buf_level < 0.3 and ren_buf_delta < 0)
+        client_bottleneck = (dec_buf_level < 0.3) or (ren_buf_level < 0.3)
         low_buffer = download_buf_level < self.buffer_thres[0]
 
         # In interaction mode, give more weights to FPS
         if state == 'INTERACTION':
-            if fps_low or fps_drop or client_bottleneck:
+            if fps_low or fps_drop:
                 self.last_selected_rep_id = self.reps[0].id
                 return self.reps[0]
         else:
-            if fps_low or fps_drop or client_bottleneck or low_buffer:
+            if fps_low or fps_drop or low_buffer:
                 rep = self.get_lower_representation()
                 self.last_selected_rep_id = rep.id
                 return rep
@@ -174,6 +174,7 @@ class DualAdaptationEngine:
 
     async def _watcher_task(self):
         while True:
+            fps_state = 'NORMAL'
             try:
                 is_interacting = self.check_interaction(self.cur_cam_metric)
                 
@@ -183,12 +184,17 @@ class DualAdaptationEngine:
                         task_to_cancel = self.client.get_current_download_task()
                         if task_to_cancel:
                             task_to_cancel.cancel()
+
+                # elif fps_state == 'DANGER':
+                #     if self.cur_fps > self.fps_warning:
+                #         fps_state = 'NORMAL'
                 
-                elif self.current_state != "STARTUP" and self.current_state != "INTERACTION":
-                    if self.cur_fps < self.fps_danger:
-                        task_to_cancel = self.client.get_current_download_task()
-                        if task_to_cancel:
-                            task_to_cancel.cancel()
+                # elif self.current_state != "STARTUP" and self.current_state != "INTERACTION":
+                #     if self.cur_fps < self.fps_danger:
+                #         fps_state = 'DANGER'
+                #         task_to_cancel = self.client.get_current_download_task()
+                #         if task_to_cancel:
+                #             task_to_cancel.cancel()
                 
                 await asyncio.sleep(0.1)
                 
@@ -229,14 +235,16 @@ class DualAdaptationEngine:
             return 30, need_flush, self.current_state
 
         # Probably VOD mode
-        # Buffering is slow or buffer level is low
         # print(self.cur_fps, download_buffer_level, self.cur_dec_buf_ratio, self.cur_ren_buf_ratio)
-        if self.cur_fps < self.fps_warning or download_buffer_level < 0.2:
-
+        # buffer level is low
+        if download_buffer_level < 0.2:
             return 30, False, self.current_state
         
+        if self.cur_fps < self.fps_warning:
+            return 120, False, self.current_state
+        
         # Buffer is more than 60% full
-        if download_buffer_level > 0.6:
+        if download_buffer_level > 0.7:
             return 300, False, self.current_state
 
         # Normal

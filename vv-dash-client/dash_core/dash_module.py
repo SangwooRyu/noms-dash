@@ -176,6 +176,7 @@ class DashModule:
                     'quality': selected_rep.id,
                     'segment_size': selected_s_size,
                     'segment_nr': seg_nr,
+                    'buf_len': len(self.download_buf),
                     'state': state,
                     'protocol':'dash',
                     'data': frame_data
