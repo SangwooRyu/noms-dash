@@ -20,6 +20,14 @@ class Renderer:
         self.pcd_to_render = None
         self.init_renderer()
 
+        self.zoom_simul_trace = []
+        self.zoom_simul_index = 0
+        self.zoom_simul_now = False
+        self.zoom_delta = 0.0
+        if config.USE_ZOOM_SIMUL:
+            self.load_zoom_simul_trace(self.config.ZOOM_SIMUL_TRACE)
+
+
         self.use_view_trace = False
         self.frame_count = 0
 
@@ -183,12 +191,46 @@ class Renderer:
         else:
             self.renderer.update_geometry(self.pcd_to_render)
         
-        if self.use_view_trace:
-            self.set_view()
+        if self.zoom_simul_now:
+            self.simulate_zoom()
+            
         self.renderer.poll_events()
         self.renderer.update_renderer()
 
         self.frame_count += 1
+
+    def set_zoom_simul_now(self, use=True, d=5.0):
+        self.zoom_simul_now = use
+        self.zoom_delta = d
+
+    def simulate_zoom(self):
+        cur_ctr = self.renderer.get_view_control()
+        cam_params = cur_ctr.convert_to_pinhole_camera_parameters()
+        prev_extrinsic = cam_params.extrinsic
+        new_extrinsic = np.array(prev_extrinsic)
+        new_extrinsic[2][3] += self.zoom_delta
+        cam_params.extrinsic = new_extrinsic
+        cur_ctr.convert_from_pinhole_camera_parameters(cam_params)
+
+    def load_zoom_simul_trace(self, filename):
+        data = []
+        with open(filename, "r") as f:
+            for line in f:
+                parts = line.strip().split(",")
+                if len(parts) == 3:
+                    time = int(parts[0])
+                    use_zoom_simul = parts[1].lower() == "true"
+                    d = float(parts[2])
+                    data.append([time, use_zoom_simul, d])
+        self.zoom_simul_trace = data
+
+    def check_zoom_simul(self, global_start_ts):
+        now = time.time()
+        td = now - global_start_ts
+        if self.zoom_simul_index < len(self.zoom_simul_trace) and td > self.zoom_simul_trace[self.zoom_simul_index][0]:
+            _, use_zoom_simul, d = self.zoom_simul_trace[self.zoom_simul_index]
+            self.set_zoom_simul_now(use_zoom_simul, d)
+            self.zoom_simul_index += 1
 
     def set_view(self, extrinsic):
         # Later modify to set extrinsic from file and frame_count

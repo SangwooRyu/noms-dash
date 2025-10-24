@@ -4,7 +4,7 @@ services:
     build:
       context: ./vv-dash-client
     container_name: vv-dash-client
-    command: ["--tag", "abr"]
+    command: ["--tag", "thr"]
     volumes:
       - ./vv-dash-client:/app
     shm_size: '2g'

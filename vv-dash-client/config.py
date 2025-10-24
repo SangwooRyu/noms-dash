@@ -42,3 +42,6 @@ class Config:
     DECODE_BUFFER_SIZE = 16
     RENDER_BUFFER_SIZE = 16
     FPS_TICK = 1.0
+
+    USE_ZOOM_SIMUL = False
+    ZOOM_SIMUL_TRACE = '/app/zoom_simul_trace/default.txt'

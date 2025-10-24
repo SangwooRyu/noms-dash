@@ -24,8 +24,16 @@ class HeadlessRenderer:
         self.pcd_to_render = None
         self.material = None
         self.intrinsic = None
+        self.extrinsic = None
 
         self.init_renderer()
+
+        self.zoom_simul_trace = []
+        self.zoom_simul_index = 0
+        self.zoom_simul_now = False
+        self.zoom_delta = 0.0
+        if config.USE_ZOOM_SIMUL:
+            self.load_zoom_simul_trace(self.config.ZOOM_SIMUL_TRACE)
 
         self.use_view_trace = False
         self.frame_count = 0
@@ -125,7 +133,7 @@ class HeadlessRenderer:
                 pcd_array_nd = pcd_array.reshape(pcd_info['shape'])
                 self.pcd_to_render.points = o3d.utility.Vector3dVector(np.ascontiguousarray(pcd_array_nd[:, :3]))
                 self.pcd_to_render.colors = o3d.utility.Vector3dVector(np.ascontiguousarray(pcd_array_nd[:, 3:]))
-                self.update_scene()
+                self.update_scene(pcd_info['frame_idx'])
                 end_ts = time.time()
 
                 e2e_latency = end_ts - pcd_info['req_start_ts']
@@ -174,8 +182,9 @@ class HeadlessRenderer:
         # Computed in the same way as the intrinsic used by default in o3d.visualization.Visualizer()
         fov = 60
         fov_radians = math.radians(fov)
-        focal_length = (width / 2) / math.tan(fov_radians / 2)
-        self.intrinsic = o3d.camera.PinholeCameraIntrinsic(width, height, focal_length, focal_length, width / 2, height / 2)
+        focal_length = (height / 2) / math.tan(fov_radians / 2)
+        self.intrinsic = o3d.camera.PinholeCameraIntrinsic(width, height, focal_length, focal_length, width / 2 - 0.5, height / 2 - 0.5)
+        self.extrinsic = view_dummy
 
         self.material = o3d.visualization.rendering.MaterialRecord()
         self.material.shader = "defaultUnlit"
@@ -185,20 +194,50 @@ class HeadlessRenderer:
         img = self.renderer.render_to_image() # Dummy render
         self.renderer.setup_camera(self.intrinsic, view_dummy)
 
-    def update_scene(self):
+    def update_scene(self, idx):
         self.renderer.scene.remove_geometry("pcd")
         self.renderer.scene.add_geometry("pcd", self.pcd_to_render, self.material)
         
-        if self.use_view_trace:
-            self.set_view()
+        if self.zoom_simul_now:
+            self.simulate_zoom()
 
         # Render to image
         img = self.renderer.render_to_image()
 
         # To check render
-        # o3d.io.write_image(f"/app/frame/frame_{self.frame_count}.png", img, 9)
+        o3d.io.write_image(f"/app/frame/frame{str(idx).zfill(4)}.png", img, 9)
 
         self.frame_count += 1
+
+    def set_zoom_simul_now(self, use=True, d=5.0):
+        self.zoom_simul_now = use
+        self.zoom_delta = d
+
+    def simulate_zoom(self):
+        new_extrinsic = np.array(self.extrinsic)
+        new_extrinsic[2][3] += self.zoom_delta
+        self.extrinsic = new_extrinsic
+        self.renderer.setup_camera(self.intrinsic, new_extrinsic)
+
+    def load_zoom_simul_trace(self, filename):
+        data = []
+        with open(filename, "r") as f:
+            for line in f:
+                parts = line.strip().split(",")
+                if len(parts) == 3:
+                    time = int(parts[0])
+                    use_zoom_simul = parts[1].lower() == "true"
+                    d = float(parts[2])
+                    data.append([time, use_zoom_simul, d])
+        self.zoom_simul_trace = data
+
+    def check_zoom_simul(self, global_start_ts):
+        now = time.time()
+        td = now - global_start_ts
+        if self.zoom_simul_index < len(self.zoom_simul_trace) and td > self.zoom_simul_trace[self.zoom_simul_index][0]:
+            _, use_zoom_simul, d = self.zoom_simul_trace[self.zoom_simul_index]
+            self.set_zoom_simul_now(use_zoom_simul, d)
+            self.zoom_simul_index += 1
 
     def set_view(self, extrinsic):
         self.renderer.setup_camera(self.intrinsic, extrinsic)

@@ -32,8 +32,8 @@ async def main(config):
     status = await comm_manager.load_comm_modules()
     if not status:
         exit()
-    start = time.time()
-    result_writer.write_first(start)
+    global_start_ts = time.time()
+    result_writer.write_first(global_start_ts)
     await comm_manager.start()
 
     pending_data = None
@@ -57,6 +57,9 @@ async def main(config):
 
         ext, fps, d_buf_size, r_buf_size = renderer.get_status()
         comm_manager.update_client_status(ext, fps, d_buf_size, r_buf_size)
+
+        if config.USE_ZOOM_SIMUL:
+            renderer.check_zoom_simul(global_start_ts)
 
         render_info = renderer.render()
 
