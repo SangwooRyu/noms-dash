@@ -29,7 +29,7 @@ class ABRController:
             self.last_selected_rep_id = rep.id
             return rep
 
-        usable_bandwidth = current_bandwidth_bps * 0.8
+        usable_bandwidth = current_bandwidth_bps * 0.95
         
         best_rep = self.reps[0]
         for rep in self.reps:

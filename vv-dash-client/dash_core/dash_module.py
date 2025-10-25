@@ -278,7 +278,8 @@ class DashModule:
                         download_time = download_end - download_start
                         if download_time > 0:
                             segment_bps = (len(data) * 8) / download_time
-                            self.bandwidth_meter.update(segment_bps)
+                            # self.bandwidth_meter.update(segment_bps)
+                            self.bandwidth_meter.update_adaptive(len(data), download_time)
                         else:
                             segment_bps = 0
 
