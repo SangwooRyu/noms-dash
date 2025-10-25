@@ -5,14 +5,16 @@ class ResultWriter:
     def __init__(self, config=None):
         self.config = config
         self.tag = config.TAG if config.TAG is not None else 'default'
-        os.makedirs('/app/result', exist_ok=True)
+        
+        result_dir = '/app/result'
+        os.makedirs(result_dir, exist_ok=True)
 
         file_idx = 0 # in case same filename exist
-        target_filename = f'/app/result/client_record_{self.tag}_{file_idx}.csv'
+        target_filename = f'{result_dir}/client_record_{self.tag}_{file_idx}.csv'
         
         while os.path.exists(target_filename):
             file_idx += 1
-            target_filename = f'/app/result/client_record_{self.tag}_{file_idx}.csv'
+            target_filename = f'{result_dir}/client_record_{self.tag}_{file_idx}.csv'
 
         self.filename = target_filename
 
