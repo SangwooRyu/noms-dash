@@ -74,6 +74,17 @@ class DashModule:
         if self.adaptation_engine.current_state == "STARTUP":
             self.adaptation_engine.notify_playback_started()
 
+    def get_status(self):
+        adapt_status = self.adaptation_engine.get_status()
+        status = {
+            'download_buffer_size': self.get_buffer_size(),
+            'estimated_bw': self.get_current_bps(),
+            'selected_quality': adapt_status['cur_quality'],
+            'selected_bps': adapt_status['cur_media_bps'],
+            'selected_segment_size': adapt_status['cur_segment_size'],
+        }
+        return status
+
     def get_next_frame(self):
         if self.download_buf:
             data = self.download_buf.popleft()
@@ -164,8 +175,8 @@ class DashModule:
                     frame_data = data[start_offset:]
 
                 frame_pack = {
-                    'req_start_ts': f_start_ts, 
-                    'req_end_ts': download_end,
+                    'start_ts': f_start_ts, 
+                    'download_ts': download_end,
                     'interaction_detect_ts': interaction_detect_ts,
                     'frame_nr': current_frame_nr, # download_worker의 frame_nr을 대체
                     'frame_idx': cur_frame_idx,

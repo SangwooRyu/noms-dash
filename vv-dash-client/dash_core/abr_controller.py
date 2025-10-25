@@ -25,7 +25,9 @@ class ABRController:
 
     def select_representation_by_throughput(self, current_bandwidth_bps):
         if self.use_fixed_quality >= 0:
-            return self.reps[self.use_fixed_quality]
+            rep = self.reps[self.use_fixed_quality]
+            self.last_selected_rep_id = rep.id
+            return rep
 
         usable_bandwidth = current_bandwidth_bps * 0.8
         
@@ -43,7 +45,9 @@ class ABRController:
     
     def select_representation_by_buffer(self, download_buf_level):
         if self.use_fixed_quality >= 0:
-            return self.reps[self.use_fixed_quality]
+            rep = self.reps[self.use_fixed_quality]
+            self.last_selected_rep_id = rep.id
+            return rep
         
         best_rep = self.reps[0]
         for i, rep in enumerate(self.reps):
@@ -60,11 +64,11 @@ class ABRController:
         # print(current_bandwidth_bps/1e6, current_fps, download_buf_level, dec_buf_level, ren_buf_level)
 
         if self.use_fixed_quality >= 0:
-            return self.reps[self.use_fixed_quality]
+            rep = self.reps[self.use_fixed_quality]
+            self.last_selected_rep_id = rep.id
+            return rep
 
         # Calculate delta of decoding and rendering buffer
-        dec_buf_delta = dec_buf_level - self.prev_dec_buf_level
-        ren_buf_delta = ren_buf_level - self.prev_ren_buf_level
         self.prev_dec_buf_level = dec_buf_level
         self.prev_ren_buf_level = ren_buf_level
 
@@ -74,7 +78,6 @@ class ABRController:
         # Signals
         fps_low = current_fps < self.fps_warning
         fps_drop = fps_diff > self.fps_drop_threshold
-        client_bottleneck = (dec_buf_level < 0.3) or (ren_buf_level < 0.3)
         low_buffer = download_buf_level < self.buffer_thres[0]
 
         # In interaction mode, give more weights to FPS
@@ -119,6 +122,9 @@ class ABRController:
             current_rep_id = len(self.reps) - 1
         return self.reps[current_rep_id]
     
+    def get_last_selected_representation(self):
+         return self.reps[int(self.last_selected_rep_id)]
+    
 class DualAdaptationEngine:
     def __init__(self, config, repres, client_ref):
         self.config = config
@@ -129,6 +135,7 @@ class DualAdaptationEngine:
 
         self.abr_mode = config.ABR_MODE
         self.abr_controller = ABRController(config, repres)
+        self.last_selected_seg_size = 30
 
         self.interaction_thres = {
             'trans_speed': self.config.CAM_TRANSL_THRES,
@@ -266,8 +273,20 @@ class DualAdaptationEngine:
         else: # Default Throughput based
             chosen_representation = self.abr_controller.select_representation_by_throughput(current_bandwidth_bps)
 
+        self.last_selected_seg_size = chosen_s_size
+        # last selected representation is stored by abr_controller
+
         return chosen_s_size, chosen_representation, need_flush, current_state
     
+    def get_status(self):
+        rep = self.abr_controller.get_last_selected_representation()
+        status = {}
+        status['cur_quality'] = rep.id
+        status['cur_media_bps'] = rep.bandwidth
+        status['cur_segment_size'] = self.last_selected_seg_size
+
+        return status
+
     # Helper Functions
     def update_client_status(self, ext, fps, d_buf_size, r_buf_size):
         cam_updated, cam_metric = self.cam_movement_update(ext)

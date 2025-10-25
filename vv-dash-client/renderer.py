@@ -27,7 +27,6 @@ class Renderer:
         if config.USE_ZOOM_SIMUL:
             self.load_zoom_simul_trace(self.config.ZOOM_SIMUL_TRACE)
 
-
         self.use_view_trace = False
         self.frame_count = 0
 
@@ -54,6 +53,15 @@ class Renderer:
 
         self.last_second_frame_ts = deque()
         self.last_time = time.time()
+        self.prev_render_info = {
+            'frame_nr': -1,
+            'rendered_bps': 0.0,
+            'rendered_segment_nr': -1,
+            'rendered_segment_size': 0,
+            'rendering_buffer_size': 0,
+            'render_fps': 0.0,
+            'render_timestamp': -1
+        }
 
     def _worker_error_callback(self, in_shm_name, out_shm_name, error):
         self.in_buffer_pool.put(in_shm_name)
@@ -107,10 +115,17 @@ class Renderer:
     # Get from decoding queue and render
     def render(self):
         render_info = {
-            'latency': -1,
-            'frame_nr': -1
+            'frame_nr': -1,
+            'rendered_bps': self.prev_render_info['rendered_bps'],
+            'rendered_segment_nr': self.prev_render_info['rendered_segment_nr'],
+            'rendered_segment_size': self.prev_render_info['rendered_segment_size'],
+            'rendering_buffer_size': self.prev_render_info['rendering_buffer_size'],
+            'render_fps': self.prev_render_info['render_fps'],
+            'render_timestamp': self.prev_render_info['render_timestamp'],
         }
-        if not self.decoding_q.empty():
+        qsize = self.decoding_q.qsize()
+        render_info['rendering_buffer_size'] = qsize
+        if qsize > 0:
             pcd_info = self.decoding_q.get()
             shm_from_worker = None
             pcd_array = None
@@ -128,18 +143,20 @@ class Renderer:
                 self.update_scene()
                 end_ts = time.time()
 
-                e2e_latency = end_ts - pcd_info['req_start_ts']
                 result_record = {k: v for k, v in pcd_info.items() if k != 'out_shm'}
                 result_record.update({
                     'end_ts': end_ts,
-                    'latency': e2e_latency
                 })
-                self.result_writer.write_record(result_record)
+                self.result_writer.write_record_frame(result_record)
                 self.fps_tick(end_ts)
 
                 render_info['frame_nr'] = pcd_info['frame_nr']
-                render_info['latency'] = e2e_latency
-                render_info['end_ts'] = end_ts
+                render_info['rendered_bps'] = pcd_info['media_bps']
+                render_info['rendered_segment_nr'] = pcd_info['segment_nr']
+                render_info['rendered_segment_size'] = pcd_info['segment_size']
+                render_info['rendering_buffer_size'] = qsize
+                render_info['render_fps'] = self.get_fps()
+                render_info['render_timestamp'] = end_ts
 
             except Exception as e:
                 print(f"[Render Error] Main render loop error: {e}")
@@ -154,7 +171,10 @@ class Renderer:
 
                 if pcd_info and pcd_info.get('out_shm'):
                     self.out_buffer_pool.put(pcd_info['out_shm'])
+        else:
+            render_info['render_fps'] = self.get_fps()
 
+        self.prev_render_info = render_info
         return render_info
 
     def init_renderer(self, width=1280, height=720):
@@ -255,9 +275,14 @@ class Renderer:
         while self.last_second_frame_ts and end_ts - self.last_second_frame_ts[0] > self.config.FPS_TICK:
             self.last_second_frame_ts.popleft()
 
-    def get_fps(self):
+    def get_fps(self):          
+        now = time.time()
+        while self.last_second_frame_ts and now - self.last_second_frame_ts[0] > self.config.FPS_TICK:
+            self.last_second_frame_ts.popleft()
+
         if len(self.last_second_frame_ts) <= 1:
             return 0.0
+
         return len(self.last_second_frame_ts) / (self.last_second_frame_ts[-1] - self.last_second_frame_ts[0])
         
     def get_status(self):

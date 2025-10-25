@@ -41,7 +41,8 @@ async def main(config):
     frame_duration = 1 / comm_manager.target_fps # config.MAX_FPS
     while True:
         start_time = time.time()
-
+        
+        comm_status = comm_manager.get_comm_status()
         if pending_data is None:
             data, dsize = comm_manager.get_next_frame()
             if data:
@@ -55,13 +56,30 @@ async def main(config):
                 pending_data = None
                 pending_dsize = None
 
-        ext, fps, d_buf_size, r_buf_size = renderer.get_status()
-        comm_manager.update_client_status(ext, fps, d_buf_size, r_buf_size)
-
         if config.USE_ZOOM_SIMUL:
             renderer.check_zoom_simul(global_start_ts)
 
         render_info = renderer.render()
+
+        ext, fps, d_pool_size, r_pool_size = renderer.get_status()
+        comm_manager.update_client_status(ext, fps, d_pool_size, r_pool_size)
+
+        record_per_time = {
+            'timestamp': start_time,
+            'download_buffer_size': comm_status['download_buffer_size'],
+            'rendering_buffer_size': render_info['rendering_buffer_size'],
+            'estimated_bw': comm_status['estimated_bw'],
+            'selected_quality': comm_status['selected_quality'],
+            'selected_bps': comm_status['selected_bps'],
+            'selected_segment_size': comm_status['selected_segment_size'],
+            'rendered_frame_nr': render_info['frame_nr'],
+            'rendered_bps': render_info['rendered_bps'],
+            'rendered_segment_nr': render_info['rendered_segment_nr'],
+            'rendered_segment_size': render_info['rendered_segment_size'],
+            'render_fps': render_info['render_fps'],
+            'render_timestamp': render_info['render_timestamp']
+        }
+        result_writer.write_record_time(record_per_time)
 
         if render_info and render_info['frame_nr'] == 0:
             comm_manager.notify_start()
@@ -76,6 +94,7 @@ async def main(config):
         else:
             await asyncio.sleep(0)
 
+    result_writer.close()
     await comm_manager.stop()
     renderer.stop()
 

@@ -116,6 +116,11 @@ class CommManager:
         frame_nr = self.dash_module.get_last_downloaded_frame_nr()
         return frame_nr
     
+    def get_comm_status(self):
+        status = self.dash_module.get_status()
+
+        return status
+
     def get_next_frame(self):
         data = None
         dsize = 0
