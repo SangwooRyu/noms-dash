@@ -205,7 +205,7 @@ class HeadlessRenderer:
         img = self.renderer.render_to_image()
 
         # To check render
-        o3d.io.write_image(f"/app/frame/frame{str(idx).zfill(4)}.png", img, 9)
+        # o3d.io.write_image(f"/app/frame/frame{str(idx).zfill(4)}.png", img, 9)
 
         self.frame_count += 1
 
