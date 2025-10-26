@@ -39,7 +39,7 @@ class ResultWriter:
             'quality', 'segment_nr', 'segment_size',
             'start_ts', 'download_ts', 'wait_start_ts',
             'decode_start_ts', 'decode_end_ts', 'end_ts',
-            'interaction_detect_ts', 'state'
+            'render_wait_ts', 'interaction_detect_ts', 'state'
         ]
 
         self.time_record_key = [

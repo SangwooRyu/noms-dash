@@ -123,6 +123,9 @@ class DashModule:
         current_bandwidth = self.bandwidth_meter.get_bandwidth_bps()
         return current_bandwidth
     
+    def change_max_buf_size(self, second):
+        self.max_buf_size = self.target_fps * second
+    
     def get_buffer_size(self):
         if self.download_buf:
             return len(self.download_buf)
@@ -290,7 +293,7 @@ class DashModule:
                                         async for chunk in response.content.iter_chunked(chunk_size):
                                             self.data_buffer.extend(chunk)
                                             self.current_progress["bytes_downloaded"] += len(chunk)
-                                        
+                                            await asyncio.sleep(0)
                                         return bytes(self.data_buffer)
                                     finally:
                                         self.current_progress["start_time"] = 0
@@ -338,6 +341,7 @@ class DashModule:
                             for frame_pack in frame_packs:
                                 self.download_buf.append(frame_pack)
                                 frame_nr += 1
+                                await asyncio.sleep(0)
 
                             seg_nr += 1
                             next_timeline_frame_nr = next_timeline_frame_nr_result        

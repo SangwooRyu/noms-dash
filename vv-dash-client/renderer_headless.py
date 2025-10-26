@@ -135,17 +135,31 @@ class HeadlessRenderer:
         except Exception as e:
             print(f"[RenderThread] Failed to initialize renderer: {e}")
             return
-        
+        cumulative_wait_time = 0.0
         while not self._stop_event.is_set():
             pcd_info = None
+
+            wait_start = time.time()
+            last_render_time = 0.0
+
             try:
                 qsize = self.decoding_q.qsize()
                 pcd_info = self.decoding_q.get(timeout=0.01)
+
+                wait_end = time.time()
+                cumulative_wait_time += (wait_end - wait_start)
+
             except queue.Empty:
+                wait_end = time.time()
+                cumulative_wait_time += (wait_end - wait_start)
+                last_render_time = 0.0
                 with self._info_lock:
                     current_fps = self.get_fps_internal()
                     self.prev_render_info['render_fps'] = current_fps
                     self.prev_render_info['rendering_buffer_size'] = qsize
+
+                    self.prev_render_info['render_wait_ts'] = cumulative_wait_time
+                    self.prev_render_info['render_time'] = last_render_time
                 continue
 
             shm_from_worker = None
@@ -161,14 +175,17 @@ class HeadlessRenderer:
                 pcd_array = np.frombuffer(shm_from_worker.buf, dtype=pcd_info['dtype'])[:pcd_info['arrlen']]
                 pcd_array_nd = pcd_array.reshape(pcd_info['shape'])
 
+                render_start = time.time()
                 self.pcd_to_render.points = o3d.utility.Vector3dVector(np.ascontiguousarray(pcd_array_nd[:, :3]))
                 self.pcd_to_render.colors = o3d.utility.Vector3dVector(np.ascontiguousarray(pcd_array_nd[:, 3:]))
                 self.update_scene(pcd_info['frame_idx'])
 
                 end_ts = time.time()
 
+                last_render_time = (end_ts - render_start)
+
                 result_record = {k: v for k, v in pcd_info.items() if k != 'out_shm'}
-                result_record.update({'end_ts': end_ts})
+                result_record.update({'end_ts': end_ts, 'render_wait_ts': cumulative_wait_time})
                 self.result_writer.write_record_frame(result_record)
 
                 with self._info_lock:
@@ -195,6 +212,8 @@ class HeadlessRenderer:
                 if shm_from_worker: shm_from_worker.close()
                 if pcd_info and pcd_info.get('out_shm'):
                     self.out_buffer_pool.put(pcd_info['out_shm'])
+
+            cumulative_wait_time = 0.0
         
         # 3. 루프 종료 후 정리
         print("[RenderThread] Loop stopped. Cleaning up renderer.")

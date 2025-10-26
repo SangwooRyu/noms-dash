@@ -302,6 +302,7 @@ class DualAdaptationEngine:
             if self.current_state != 'INTERACTION':
                 print('[Client] Convert to INTERACTION mode!')
                 self.current_state = 'INTERACTION'
+                self.client.change_max_buf_size(0.1 * self.config.TARGET_BUFFER_SECOND)
                 need_flush = True
         elif self.current_state == 'INTERACTION':
             idle_time = now - self.last_interaction_time
@@ -309,6 +310,7 @@ class DualAdaptationEngine:
             if idle_time >= self.interaction_cooldown:
                 print('[Client] Convert to VOD mode!')
                 self.current_state = 'VOD'
+                self.client.change_max_buf_size(self.config.TARGET_BUFFER_SECOND)
                 self.last_interaction_time = None
     
         if self.use_fixed_segment > 0:
