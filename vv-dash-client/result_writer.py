@@ -6,7 +6,7 @@ class ResultWriter:
         self.config = config
         self.tag = config.TAG if config.TAG is not None else 'default'
         
-        result_dir = '/app/result'
+        result_dir = './result'
         os.makedirs(result_dir, exist_ok=True)
 
         file_idx = 0 # in case same filename exist

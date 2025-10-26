@@ -22,7 +22,7 @@ class ABRController:
         self.last_selected_rep_id = self.reps[0].id
 
         self.buffer_thres_abr = [0, 0.2, 0.5, 0.7]
-        self.buffer_thres_seg = [0, 0.35, 0.5, 0.85]
+        self.buffer_thres_seg = [0, 0.3, 0.5, 0.8]
 
     def select_representation_by_throughput(self, current_bandwidth_bps):
         if self.use_fixed_quality >= 0:
@@ -326,8 +326,8 @@ class DualAdaptationEngine:
         if download_buffer_level < self.abr_controller.buffer_thres_seg[1]:
             return 30, False, self.current_state
         
-        if self.cur_fps < self.fps_warning:
-            return 120, False, self.current_state
+        # if self.cur_fps < self.fps_warning:
+        #     return 120, False, self.current_state
         
         # Buffer level is high
         if download_buffer_level > self.abr_controller.buffer_thres_seg[3]:

@@ -30,7 +30,7 @@ class Config:
     # ABR Config
     ABR_MODE = 'THROUGHPUT' # 'HYBRID' or 'THROUGHPUT' or 'BUFFER' or 'CUSTOM'
     USE_FIXED_QUALITY = -1 # -1 to auto, else 0, 1, 2, 3
-    USE_FIXED_SEGMENT = 300 # 0 to auto, else 30, 120 or 300
+    USE_FIXED_SEGMENT = 0 # 0 to auto, else 30, 120 or 300
     INTERACTION_COOLDOWN = 5.0
     CAM_UPDATE_INTERVAL = 0.5
     FPS_WARNING = 25
@@ -38,13 +38,13 @@ class Config:
     FPS_DROP_THRESHOLD = 5.0
 
     # Decoder Config
-    NUM_DECODE_PROCESS = 4
+    NUM_DECODE_PROCESS = 6
 
     # Renderer Config
     BBOX_UPDATE_INTERVAL = 30 # frame. Required when HEADLESS = False
-    DECODE_BUFFER_SIZE = 16
-    RENDER_BUFFER_SIZE = 16
+    DECODE_BUFFER_SIZE = 32
+    RENDER_BUFFER_SIZE = 32
     FPS_TICK = 1.0
 
     USE_ZOOM_SIMUL = False
-    ZOOM_SIMUL_TRACE = '/app/zoom_simul_trace/default.txt'
+    ZOOM_SIMUL_TRACE = './zoom_simul_trace/default.txt'

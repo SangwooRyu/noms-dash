@@ -59,11 +59,10 @@ async def main(config):
         if config.USE_ZOOM_SIMUL:
             renderer.check_zoom_simul(global_start_ts)
 
-        render_info = renderer.render()
-
         ext, fps, d_pool_size, r_pool_size = renderer.get_status()
         comm_manager.update_client_status(ext, fps, d_pool_size, r_pool_size)
 
+        render_info = renderer.get_latest_render_info()
         record_per_time = {
             'timestamp': start_time,
             'download_buffer_size': comm_status['download_buffer_size'],

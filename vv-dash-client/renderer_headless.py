@@ -1,6 +1,7 @@
 
 import time
 import math
+import threading
 from collections import deque
 import numpy as np
 import open3d as o3d
@@ -26,7 +27,7 @@ class HeadlessRenderer:
         self.intrinsic = None
         self.extrinsic = None
 
-        self.init_renderer()
+        # self.init_renderer()
 
         self.zoom_simul_trace = []
         self.zoom_simul_index = 0
@@ -59,6 +60,10 @@ class HeadlessRenderer:
             self.buffers[shm_out.name] = shm_out
             self.out_buffer_pool.put(shm_out.name)
 
+        self._stop_event = threading.Event()
+        self._info_lock = threading.Lock()
+        self._render_thread = threading.Thread(target=self._render_loop, daemon=True)
+
         self.last_second_frame_ts = deque()
         self.last_time = time.time()
         self.prev_render_info = {
@@ -68,16 +73,18 @@ class HeadlessRenderer:
             'rendered_segment_size': 0,
             'rendering_buffer_size': 0,
             'render_fps': 0.0,
-            'render_timestamp': -1
+            'render_timestamp': -1,
+            'extrinsic': None
         }
 
+        self._render_thread.start()
 
     def _worker_error_callback(self, in_shm_name, out_shm_name, error):
         self.in_buffer_pool.put(in_shm_name)
         self.out_buffer_pool.put(out_shm_name)
 
     def __del__(self):
-        self.stop()
+        pass
 
     # Add to decoding queue
     def decode(self, data, data_size):
@@ -120,71 +127,78 @@ class HeadlessRenderer:
             self.out_buffer_pool.put(out_shm_name)
 
         return True
+    
+    def _render_loop(self):
+        try:
+            self.init_renderer()
+            print('[RenderThread] OffscreenRenderer initialized.')
+        except Exception as e:
+            print(f"[RenderThread] Failed to initialize renderer: {e}")
+            return
+        
+        while not self._stop_event.is_set():
+            pcd_info = None
+            try:
+                qsize = self.decoding_q.qsize()
+                pcd_info = self.decoding_q.get(timeout=0.01)
+            except queue.Empty:
+                with self._info_lock:
+                    current_fps = self.get_fps_internal()
+                    self.prev_render_info['render_fps'] = current_fps
+                    self.prev_render_info['rendering_buffer_size'] = qsize
+                continue
 
-    # Get from decoding queue and render
-    def render(self):
-        render_info = {
-            'frame_nr': -1,
-            'rendered_bps': self.prev_render_info['rendered_bps'],
-            'rendered_segment_nr': self.prev_render_info['rendered_segment_nr'],
-            'rendered_segment_size': self.prev_render_info['rendered_segment_size'],
-            'rendering_buffer_size': self.prev_render_info['rendering_buffer_size'],
-            'render_fps': self.prev_render_info['render_fps'],
-            'render_timestamp': self.prev_render_info['render_timestamp'],
-        }
-        qsize = self.decoding_q.qsize()
-        render_info['rendering_buffer_size'] = qsize
-        if qsize > 0:
-            pcd_info = self.decoding_q.get()
             shm_from_worker = None
             pcd_array = None
             pcd_array_nd = None
 
             try:
                 if pcd_info.get('error'):
-                    print(f"[Render Error] Worker failed: {pcd_info['error']}")
-                    return render_info
+                    print(f"[RenderThread] Worker failed: {pcd_info['error']}")
+                    continue
+
                 shm_from_worker = mp.shared_memory.SharedMemory(name=pcd_info['out_shm'])
                 pcd_array = np.frombuffer(shm_from_worker.buf, dtype=pcd_info['dtype'])[:pcd_info['arrlen']]
                 pcd_array_nd = pcd_array.reshape(pcd_info['shape'])
+
                 self.pcd_to_render.points = o3d.utility.Vector3dVector(np.ascontiguousarray(pcd_array_nd[:, :3]))
                 self.pcd_to_render.colors = o3d.utility.Vector3dVector(np.ascontiguousarray(pcd_array_nd[:, 3:]))
                 self.update_scene(pcd_info['frame_idx'])
+
                 end_ts = time.time()
 
                 result_record = {k: v for k, v in pcd_info.items() if k != 'out_shm'}
-                result_record.update({
-                    'end_ts': end_ts,
-                })
+                result_record.update({'end_ts': end_ts})
                 self.result_writer.write_record_frame(result_record)
-                self.fps_tick(end_ts)
 
-                render_info['frame_nr'] = pcd_info['frame_nr']
-                render_info['rendered_bps'] = pcd_info['media_bps']
-                render_info['rendered_segment_nr'] = pcd_info['segment_nr']
-                render_info['rendered_segment_size'] = pcd_info['segment_size']
-                render_info['rendering_buffer_size'] = qsize
-                render_info['render_fps'] = self.get_fps()
-                render_info['render_timestamp'] = end_ts
+                with self._info_lock:
+                    self.fps_tick(end_ts)
+                    current_fps = self.get_fps_internal()
+                    
+                    render_info = {
+                        'frame_nr': pcd_info['frame_nr'],
+                        'rendered_bps': pcd_info['media_bps'],
+                        'rendered_segment_nr': pcd_info['segment_nr'],
+                        'rendered_segment_size': pcd_info['segment_size'],
+                        'rendering_buffer_size': qsize,
+                        'render_fps': current_fps,
+                        'render_timestamp': end_ts,
+                        'extrinsic': self.get_view()
+                    }
+                    self.prev_render_info = render_info
 
             except Exception as e:
-                print(f"[Render Error] Main render loop error: {e}")
+                print(f"[RenderThread] Render loop error: {e}")
             finally:
-                if pcd_array_nd is not None:
-                    del pcd_array_nd
-                if pcd_array is not None:
-                    del pcd_array
-
-                if shm_from_worker:
-                    shm_from_worker.close()
-
+                if pcd_array_nd is not None: del pcd_array_nd
+                if pcd_array is not None: del pcd_array
+                if shm_from_worker: shm_from_worker.close()
                 if pcd_info and pcd_info.get('out_shm'):
                     self.out_buffer_pool.put(pcd_info['out_shm'])
-        else:
-            render_info['render_fps'] = self.get_fps()
-
-        self.prev_render_info = render_info
-        return render_info
+        
+        # 3. 루프 종료 후 정리
+        print("[RenderThread] Loop stopped. Cleaning up renderer.")
+        self.renderer = None # 렌더러 객체 해제
 
     def init_renderer(self, width=1280, height=720):
         print('[Client] Initializing Renderer..')
@@ -214,6 +228,8 @@ class HeadlessRenderer:
         self.renderer.scene.add_geometry("pcd", self.pcd_to_render, self.material)
         img = self.renderer.render_to_image() # Dummy render
         self.renderer.setup_camera(self.intrinsic, view_dummy)
+        with self._info_lock:
+            self.prev_render_info['extrinsic'] = self.get_view()
 
     def update_scene(self, idx):
         self.renderer.scene.remove_geometry("pcd")
@@ -226,7 +242,7 @@ class HeadlessRenderer:
         img = self.renderer.render_to_image()
 
         # To check render
-        # o3d.io.write_image(f"/app/frame/frame{str(idx).zfill(4)}.png", img, 9)
+        # o3d.io.write_image(f"./frame/frame{str(idx).zfill(4)}.png", img, 9)
 
         self.frame_count += 1
 
@@ -274,7 +290,7 @@ class HeadlessRenderer:
         while self.last_second_frame_ts and end_ts - self.last_second_frame_ts[0] > self.config.FPS_TICK:
             self.last_second_frame_ts.popleft()
 
-    def get_fps(self):          
+    def get_fps_internal(self):          
         now = time.time()
         while self.last_second_frame_ts and now - self.last_second_frame_ts[0] > self.config.FPS_TICK:
             self.last_second_frame_ts.popleft()
@@ -285,14 +301,23 @@ class HeadlessRenderer:
         return len(self.last_second_frame_ts) / (self.last_second_frame_ts[-1] - self.last_second_frame_ts[0])
     
     def get_status(self):
-        ext = self.get_view()
-        fps = self.get_fps()
+        with self._info_lock:
+            ext = self.prev_render_info['extrinsic'].copy()
+            fps = self.get_fps_internal()
         d_buf_size = self.in_buffer_pool.qsize()
         r_buf_size = self.out_buffer_pool.qsize()
 
         return ext, fps, d_buf_size, r_buf_size
+    
+    def get_latest_render_info(self):
+        with self._info_lock:
+            return self.prev_render_info.copy()
 
     def stop(self):
+        self._stop_event.set()
+        if self._render_thread:
+            self._render_thread.join()
+
         if self.decoding_pool:
             self.decoding_pool.close()
             self.decoding_pool.join()
@@ -301,7 +326,6 @@ class HeadlessRenderer:
         if self.smm:
             self.smm.shutdown()
 
-        self.renderer = None
         self.smm = None
         self.decoding_pool = None
         self.decoding_manager = None
