@@ -4,7 +4,7 @@ services:
     build:
       context: ./vv-dash-client
     container_name: vv-dash-client
-    command: ["--tag", "hyb_s1"]
+    command: ["--tag", "thr_s1"]
     volumes:
       - ./vv-dash-client:/app
       - signal_volume:/signals

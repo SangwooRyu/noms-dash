@@ -1,16 +1,9 @@
 
 
 class BandwidthMeter:
-    def __init__(self, alpha=0.5):
+    def __init__(self, alpha=0.4):
         self.alpha = alpha
         self.bandwidth_bps = 100_000_000 # 100 Mbps
-
-        self.alpha_up = 0.5
-        self.alpha_down = 0.5
-        self.min_bytes = 256_000
-        self.min_duration = 0.10
-        self.max_inc = 1.5
-        self.max_dec = 0.50
 
         self.MAX_BPS_CAP = 1_000_000_000
 

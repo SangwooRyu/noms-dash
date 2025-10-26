@@ -28,9 +28,9 @@ class Config:
     CAM_ROT_THRES = 15.0
 
     # ABR Config
-    ABR_MODE = 'HYBRID' # 'HYBRID' or 'THROUGHPUT' or 'BUFFER' or 'CUSTOM'
+    ABR_MODE = 'THROUGHPUT' # 'HYBRID' or 'THROUGHPUT' or 'BUFFER' or 'CUSTOM'
     USE_FIXED_QUALITY = -1 # -1 to auto, else 0, 1, 2, 3
-    USE_FIXED_SEGMENT = 0 # 0 to auto, else 30, 120 or 300
+    USE_FIXED_SEGMENT = 300 # 0 to auto, else 30, 120 or 300
     INTERACTION_COOLDOWN = 5.0
     CAM_UPDATE_INTERVAL = 0.5
     FPS_WARNING = 25
