@@ -21,7 +21,8 @@ class ABRController:
 
         self.last_selected_rep_id = self.reps[0].id
 
-        self.buffer_thres = [0, 0.2, 0.5, 0.8]
+        self.buffer_thres_abr = [0, 0.2, 0.5, 0.7]
+        self.buffer_thres_seg = [0, 0.35, 0.5, 0.85]
 
     def select_representation_by_throughput(self, current_bandwidth_bps):
         if self.use_fixed_quality >= 0:
@@ -51,7 +52,7 @@ class ABRController:
         
         best_rep = self.reps[0]
         for i, rep in enumerate(self.reps):
-            required_buffer_ratio = self.buffer_thres[i]
+            required_buffer_ratio = self.buffer_thres_abr[i]
             if download_buf_level >= required_buffer_ratio:
                 best_rep = rep
             else:
@@ -59,7 +60,37 @@ class ABRController:
 
         self.last_selected_rep_id = best_rep.id
         return best_rep
-    
+
+    def select_representation_hybrid(self, current_bandwidth_bps, download_buf_level):
+        if self.use_fixed_quality >= 0:
+            rep = self.reps[self.use_fixed_quality]
+            self.last_selected_rep_id = rep.id
+            return rep
+
+        usable_bandwidth = current_bandwidth_bps * 0.95
+        rep_throughput = self.reps[0]
+        for rep in self.reps:
+            if rep.bandwidth <= usable_bandwidth:
+                rep_throughput = rep
+            else:
+                break
+        
+        rep_buffer = self.reps[0]
+        for i, rep in enumerate(self.reps):
+            required_buffer_ratio = self.buffer_thres_abr[i]
+            if download_buf_level >= required_buffer_ratio:
+                rep_buffer = rep
+            else:
+                break
+       
+        if rep_throughput.bandwidth <= rep_buffer.bandwidth:
+            best_rep = rep_throughput
+        else:
+            best_rep = rep_buffer
+
+        self.last_selected_rep_id = best_rep.id
+        return best_rep
+        
     def select_representation_custom(self, current_bandwidth_bps, current_fps, download_buf_level, dec_buf_level, ren_buf_level, state):
         # print(current_bandwidth_bps/1e6, current_fps, download_buf_level, dec_buf_level, ren_buf_level)
 
@@ -78,7 +109,7 @@ class ABRController:
         # Signals
         fps_low = current_fps < self.fps_warning
         fps_drop = fps_diff > self.fps_drop_threshold
-        low_buffer = download_buf_level < self.buffer_thres[0]
+        low_buffer = download_buf_level < self.buffer_thres_abr[0]
 
         # In interaction mode, give more weights to FPS
         if state == 'INTERACTION':
@@ -162,6 +193,8 @@ class DualAdaptationEngine:
         self.fps_warning = self.config.FPS_WARNING
         self.fps_danger = self.config.FPS_DANGER
 
+        self.force_down_switch = False
+
     def start_watcher(self):
         if self.watcher_task is None:
             self.watcher_task = asyncio.create_task(self._watcher_task())
@@ -180,11 +213,14 @@ class DualAdaptationEngine:
             self.current_state = "VOD"
 
     async def _watcher_task(self):
+        time_canceled = 0
+        last_check_time = time.time()
+        last_check_bytes = 0
+        is_first_throughput_check = True
+        
         while True:
-            fps_state = 'NORMAL'
             try:
                 is_interacting = self.check_interaction(self.cur_cam_metric)
-                
                 if is_interacting:
                     self.last_interaction_time = time.time()
                     if self.current_state != "INTERACTION":
@@ -192,22 +228,65 @@ class DualAdaptationEngine:
                         if task_to_cancel:
                             task_to_cancel.cancel()
 
-                # elif fps_state == 'DANGER':
-                #     if self.cur_fps > self.fps_warning:
-                #         fps_state = 'NORMAL'
-                
-                # elif self.current_state != "STARTUP" and self.current_state != "INTERACTION":
-                #     if self.cur_fps < self.fps_danger:
-                #         fps_state = 'DANGER'
-                #         task_to_cancel = self.client.get_current_download_task()
-                #         if task_to_cancel:
-                #             task_to_cancel.cancel()
-                
+                elif self.current_state != "STARTUP" and self.current_state != "INTERACTION":
+                    buf_size = self.client.get_buffer_size()
+                    now = time.time()
+                    
+                    # Cancel using estimated download time
+                    remaining_buffer_sec = buf_size / self.client.target_fps # Can run slower due to low fps, but conservative
+                    download_progress = self.client.get_current_download_progress()
+                    if download_progress and (now - last_check_time >= 0.5):
+                        current_bytes = download_progress['bytes_downloaded']
+
+                        current_throughput_bps = 0.0
+                        if is_first_throughput_check:
+                            current_throughput_bps = download_progress['bytes_downloaded'] / download_progress['time_elapsed']
+                            is_first_throughput_check = False
+                        else:
+                            time_diff = now - last_check_time
+                            bytes_diff = current_bytes - last_check_bytes
+                            if time_diff > 0:
+                                current_throughput_bps = bytes_diff / time_diff
+                        
+                        last_check_time = now
+                        last_check_bytes = current_bytes
+
+                        if current_throughput_bps > 0:
+                            bytes_remaining = download_progress['total_size'] - download_progress['bytes_downloaded']
+                            estimated_remaining_time_sec = bytes_remaining / current_throughput_bps
+
+                            if 0.7 * estimated_remaining_time_sec > remaining_buffer_sec and now - time_canceled > 5:
+                                task_to_cancel = self.client.get_current_download_task()
+                                if task_to_cancel:
+                                    task_to_cancel.cancel()
+                                    time_canceled = now
+                                    self.force_down_switch = True
+
+                                    last_check_time = now
+                                    last_check_bytes = 0
+                                    is_first_throughput_check = True
+
+                    elif not download_progress:
+                        last_check_time = now
+                        last_check_bytes = 0
+                        is_first_throughput_check = True
+                    
+                    # Cancel using buffer level
+                    buffer_level = buf_size / self.client.max_buf_size
+                    if buffer_level < 0.2 and now - time_canceled > 5 and self.client.last_selected_segment_len != 30:
+                        task_to_cancel = self.client.get_current_download_task()
+                        if task_to_cancel:
+                            task_to_cancel.cancel()
+                            time_canceled = now
+                            self.force_down_switch = True
+
                 await asyncio.sleep(0.1)
                 
             except asyncio.CancelledError:
-                break
+                print('Error on Cancel')
+                continue
             except Exception as e:
+                print('Exception', e)
                 await asyncio.sleep(1)
 
     # Main functions
@@ -244,14 +323,14 @@ class DualAdaptationEngine:
         # Probably VOD mode
         # print(self.cur_fps, download_buffer_level, self.cur_dec_buf_ratio, self.cur_ren_buf_ratio)
         # buffer level is low
-        if download_buffer_level < 0.2:
+        if download_buffer_level < self.abr_controller.buffer_thres_seg[1]:
             return 30, False, self.current_state
         
         if self.cur_fps < self.fps_warning:
             return 120, False, self.current_state
         
-        # Buffer is more than 60% full
-        if download_buffer_level > 0.7:
+        # Buffer level is high
+        if download_buffer_level > self.abr_controller.buffer_thres_seg[3]:
             return 300, False, self.current_state
 
         # Normal
@@ -261,7 +340,16 @@ class DualAdaptationEngine:
         download_buffer_ratio = buffer_size / self.client.max_buf_size
         chosen_s_size, need_flush, current_state = self.decide_segment_size(download_buffer_ratio)
 
-        if self.abr_mode == 'BUFFER':
+        if self.force_down_switch and chosen_s_size >= self.last_selected_seg_size:
+            if chosen_s_size == 300:
+                chosen_s_size = 120
+            elif chosen_s_size == 120:
+                chosen_s_size = 30
+            self.force_down_switch = False
+
+        if self.abr_mode == 'HYBRID':
+            chosen_representation = self.abr_controller.select_representation_hybrid(current_bandwidth_bps, download_buffer_ratio)
+        elif self.abr_mode == 'BUFFER':
             chosen_representation = self.abr_controller.select_representation_by_buffer(download_buffer_ratio)
         elif self.abr_mode == 'CUSTOM':
             chosen_representation = self.abr_controller.select_representation_custom(current_bandwidth_bps, 

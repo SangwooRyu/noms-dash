@@ -9,6 +9,11 @@ fi
 TRACE_FILE="$1"
 REAL_IFACE="eth0"
 IFACE_TO_SHAPE="ifb0"
+PIPE_PATH="/signals/start_pipe"
+
+if [ ! -p "$PIPE_PATH" ]; then
+    mkfifo "$PIPE_PATH"
+fi
 
 echo "[Network Emulator] Waiting ${IFACE} to be activated..."
 while ! ip link show "$REAL_IFACE" > /dev/null 2>&1; do
@@ -22,9 +27,6 @@ tc qdisc add dev "$REAL_IFACE" handle ffff: ingress 2>/dev/null
 tc filter add dev "$REAL_IFACE" parent ffff: protocol all u32 match u32 0 0 \
   action mirred egress redirect dev "$IFACE_TO_SHAPE"
 
-echo "[Network Emulator] ${REAL_IFACE} activated. Will start trace after 5 second."
-sleep 5
-
 if [ ! -f "$TRACE_FILE" ]; then
     echo "[Network Emulator] Error: no trace file ${TRACE_FILE}"
     echo "[Network Emulator] Waiting to maintain network stack.."
@@ -32,11 +34,15 @@ if [ ! -f "$TRACE_FILE" ]; then
     exit 1
 fi
 
-START_TIME=$(date +%s.%N)
-IS_FIRST_RULE=true
-
 tc qdisc add dev "$IFACE_TO_SHAPE" root handle 1: htb default 10
 tc class add dev "$IFACE_TO_SHAPE" parent 1: classid 1:1 htb rate 1000mbit
+
+echo "[Network Emulator] Waiting start signal.."
+read -r signal_data < "$PIPE_PATH"
+echo "[Network Emulator] Start!"
+
+START_TIME=$(date +%s.%N)
+IS_FIRST_RULE=true
 
 sort -n -t, -k1 "$TRACE_FILE" | while IFS=, read -r scheduled_time rate || [[ -n "$line" ]]; do
     if [[ -z "$scheduled_time" || "$scheduled_time" == \#* ]]; then
@@ -46,7 +52,7 @@ sort -n -t, -k1 "$TRACE_FILE" | while IFS=, read -r scheduled_time rate || [[ -n
     CURRENT_TIME=$(date +%s.%N)
 
     WAIT_TIME=$(gawk -v sched="$scheduled_time" -v current="$CURRENT_TIME" -v start="$START_TIME" \
-                   'BEGIN { print sched - (current - start) }')
+                'BEGIN { print sched - (current - start) }')
 
     IS_WAIT_NEEDED=$(gawk -v wait="$WAIT_TIME" 'BEGIN { print (wait > 0) }')
 
@@ -74,5 +80,6 @@ sort -n -t, -k1 "$TRACE_FILE" | while IFS=, read -r scheduled_time rate || [[ -n
     fi
 done
 
+rm "$PIPE_PATH"
 echo "[Network Emulator] Trace finished. Waiting until client finish to maintain network stack."
 sleep infinity

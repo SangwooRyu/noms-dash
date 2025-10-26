@@ -20,12 +20,15 @@ class Config:
     SERVER_IP = 'server' # {IP}
     DASH_PORT = 9000 # int
 
+    WILL_USE_BW_TRACE = True
+    PIPE_PATH = '/signals/start_pipe' # To signal to network emulator
+
     # Interaction Threshold
     CAM_TRANSL_THRES = 100.0
     CAM_ROT_THRES = 15.0
 
     # ABR Config
-    ABR_MODE = 'THROUGHPUT' # 'THROUGHPUT' or 'BUFFER' or 'CUSTOM'
+    ABR_MODE = 'HYBRID' # 'HYBRID' or 'THROUGHPUT' or 'BUFFER' or 'CUSTOM'
     USE_FIXED_QUALITY = -1 # -1 to auto, else 0, 1, 2, 3
     USE_FIXED_SEGMENT = 0 # 0 to auto, else 30, 120 or 300
     INTERACTION_COOLDOWN = 5.0

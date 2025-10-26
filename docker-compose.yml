@@ -4,9 +4,10 @@ services:
     build:
       context: ./vv-dash-client
     container_name: vv-dash-client
-    command: ["--tag", "thr"]
+    command: ["--tag", "hyb_s1"]
     volumes:
       - ./vv-dash-client:/app
+      - signal_volume:/signals
     shm_size: '2g'
     deploy:
       resources:
@@ -27,12 +28,16 @@ services:
       - NET_ADMIN
     volumes:
       - ./net-em/traces:/traces:ro
+      - signal_volume:/signals
     command:
-      - /traces/default.txt
+      - /traces/stable.txt
     networks:
       - dash_network
     restart: unless-stopped
 
+volumes:
+  signal_volume:
+  
 networks:
   dash_network:
     external: true

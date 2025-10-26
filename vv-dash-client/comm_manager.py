@@ -1,4 +1,6 @@
 
+import os
+import time
 import aiohttp
 import xml.etree.ElementTree as ET
 
@@ -22,6 +24,7 @@ class CommManager:
         print('[Client] Loading communication modules..')
         self.load_dash_module()
         status = await self.download_mpd()
+        self.pipe_wait()
         return status
 
     # Download MPD
@@ -89,13 +92,25 @@ class CommManager:
     # Functions for management
     async def start(self, start_frame_nr=0):
         await self.dash_module.start_dash(start_frame_nr)
+        self.pipe_signal()
 
     async def stop(self):
         await self.dash_module.stop_dash()
 
     def notify_start(self):
         self.dash_module.notify_start()
-        
+
+    def pipe_wait(self):
+        if self.config.WILL_USE_BW_TRACE:
+            while not os.path.exists(self.config.PIPE_PATH):
+                print("[Client] Waiting for the PIPE")
+                time.sleep(0.1)
+
+    def pipe_signal(self):
+        if self.config.WILL_USE_BW_TRACE:
+            with open(self.config.PIPE_PATH, 'w') as f:
+                f.write("Start\n")
+            
     def update_client_status(self, ext, fps, d_buf_size, r_buf_size):
         self.dash_module.update_client_status(ext, fps, d_buf_size, r_buf_size)
     
