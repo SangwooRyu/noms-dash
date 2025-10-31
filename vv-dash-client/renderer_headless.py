@@ -64,6 +64,7 @@ class HeadlessRenderer:
         self._info_lock = threading.Lock()
         self._render_thread = threading.Thread(target=self._render_loop, daemon=True)
 
+        self.target_fps = self.config.MAX_FPS
         self.last_second_frame_ts = deque()
         self.last_time = time.time()
         self.prev_render_info = {
@@ -85,6 +86,9 @@ class HeadlessRenderer:
 
     def __del__(self):
         pass
+
+    def set_target_fps(self, fps):
+        self.target_fps = fps
 
     # Add to decoding queue
     def decode(self, data, data_size):
@@ -136,21 +140,22 @@ class HeadlessRenderer:
             print(f"[RenderThread] Failed to initialize renderer: {e}")
             return
         cumulative_wait_time = 0.0
+        loop_start_time = time.monotonic()
         while not self._stop_event.is_set():
             pcd_info = None
 
-            wait_start = time.time()
+            wait_start = time.monotonic()
             last_render_time = 0.0
 
             try:
                 qsize = self.decoding_q.qsize()
                 pcd_info = self.decoding_q.get(timeout=0.01)
 
-                wait_end = time.time()
+                wait_end = time.monotonic()
                 cumulative_wait_time += (wait_end - wait_start)
 
             except queue.Empty:
-                wait_end = time.time()
+                wait_end = time.monotonic()
                 cumulative_wait_time += (wait_end - wait_start)
                 last_render_time = 0.0
                 with self._info_lock:
@@ -213,6 +218,16 @@ class HeadlessRenderer:
                 if pcd_info and pcd_info.get('out_shm'):
                     self.out_buffer_pool.put(pcd_info['out_shm'])
 
+            target_frame_duration = 1 / self.target_fps
+            loop_end_time = time.monotonic()
+            elapsed_time = loop_end_time - loop_start_time
+            sleep_time = target_frame_duration - elapsed_time
+
+            if sleep_time > 0:
+                time.sleep(sleep_time)
+
+            loop_start_time = time.monotonic()
+            
             cumulative_wait_time = 0.0
         
         # 3. 루프 종료 후 정리

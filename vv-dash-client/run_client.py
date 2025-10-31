@@ -30,6 +30,7 @@ async def main(config):
     signal.signal(signal.SIGINT, handler)
 
     status = await comm_manager.load_comm_modules()
+    renderer.set_target_fps(comm_manager.target_fps)
     if not status:
         exit()
     global_start_ts = time.time()

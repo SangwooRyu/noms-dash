@@ -199,3 +199,4 @@ pyrightconfig.json
 
 old
 result/
+*.csv
