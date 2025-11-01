@@ -34,12 +34,6 @@ class DashModule:
         self.use_fixed_segment = self.config.USE_FIXED_SEGMENT
 
         self.last_selected_segment_len = 30
-        self.current_progress = {
-            "total_size": 0,
-            "bytes_downloaded": 0,
-            "start_time": 0
-        }
-        self.data_buffer = bytearray()
         
     def set_content_info(self, representations, total_num_frames, target_fps):
         self.total_num_frames = total_num_frames
@@ -101,16 +95,7 @@ class DashModule:
     
     def get_current_download_task(self):
         return self.current_download_task_handle
-    
-    def get_current_download_progress(self):
-        if not self.current_download_task_handle or self.current_progress["start_time"] == 0:
-             return None
-        return {
-            "total_size": self.current_progress["total_size"],
-            "bytes_downloaded": self.current_progress["bytes_downloaded"],
-            "time_elapsed": time.time() - self.current_progress["start_time"]
-        }
-    
+
     def get_next_frame_nr(self):
         if self.download_buf:
             return self.download_buf[0]['frame_nr']
@@ -237,18 +222,20 @@ class DashModule:
             try:
                 while self.is_running:
                     current_buffered_frames = self.get_buffer_size()
-                    if current_buffered_frames < self.max_buf_size:
+                    current_bandwidth = self.bandwidth_meter.get_bandwidth_bps()
+                    selected_s_size, selected_rep, need_flush, state = self.adaptation_engine.get_next_decision(current_bandwidth, len(self.download_buf))
+                    if current_buffered_frames < self.max_buf_size or need_flush:
                         f_start_ts = time.time()
 
                         # Get Representation Level
-                        current_bandwidth = self.bandwidth_meter.get_bandwidth_bps()
-                        selected_s_size, selected_rep, need_flush, state = self.adaptation_engine.get_next_decision(current_bandwidth, len(self.download_buf))
+                        # current_bandwidth = self.bandwidth_meter.get_bandwidth_bps()
+                        # selected_s_size, selected_rep, need_flush, state = self.adaptation_engine.get_next_decision(current_bandwidth, len(self.download_buf))
                         self.last_selected_segment_len = selected_s_size
 
                         if need_flush:
                             interaction_detect_ts = time.time()
                             if self.use_fixed_segment == 0:
-                                while len(self.download_buf) > self.config.SAFETY_FRAMES:
+                                while len(self.download_buf) > self.max_buf_size: # self.config.SAFETY_FRAMES
                                     self.download_buf.pop()
 
                                 if self.download_buf:
@@ -278,42 +265,18 @@ class DashModule:
                             async with session.get(full_url) as response:
                                 response.raise_for_status()
 
-                                self.data_buffer.clear() 
-                                total_size = int(response.headers.get('Content-Length', 0))
-                                self.current_progress = {
-                                    "total_size": total_size,
-                                    "bytes_downloaded": 0,
-                                    "start_time": download_start
-                                }
-                                chunk_size = 65536 # 64KB
-
-                                # Instead of read all using resopnse.content.read(), read by chunk to monitor download status
-                                async def _read_chunks():
-                                    try:
-                                        async for chunk in response.content.iter_chunked(chunk_size):
-                                            self.data_buffer.extend(chunk)
-                                            self.current_progress["bytes_downloaded"] += len(chunk)
-                                            await asyncio.sleep(0)
-                                        return bytes(self.data_buffer)
-                                    finally:
-                                        self.current_progress["start_time"] = 0
-                                        self.current_download_task_handle = None
-
-                                download_task = asyncio.create_task(_read_chunks())
+                                download_task = asyncio.create_task(response.read())
                                 self.current_download_task_handle = download_task
 
                                 data = await download_task 
 
-                                self.current_progress["start_time"] = 0
                                 self.current_download_task_handle = None
                         except aiohttp.ClientError as e:
                             print(f"[Client] Download error: {e}")
-                            self.current_progress["start_time"] = 0
                             self.current_download_task_handle = None
                             await asyncio.sleep(1)
                             continue
                         except asyncio.CancelledError:
-                            self.current_progress["start_time"] = 0
                             self.current_download_task_handle = None
                             continue
 

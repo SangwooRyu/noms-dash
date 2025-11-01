@@ -24,7 +24,7 @@ class Config:
     PIPE_PATH = '/signals/start_pipe' # To signal to network emulator
 
     # Interaction Threshold
-    CAM_TRANSL_THRES = 100.0
+    CAM_TRANSL_THRES = 50.0
     CAM_ROT_THRES = 15.0
 
     # ABR Config

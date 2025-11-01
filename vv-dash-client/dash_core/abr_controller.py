@@ -214,10 +214,7 @@ class DualAdaptationEngine:
 
     async def _watcher_task(self):
         time_canceled = 0
-        last_check_time = time.time()
-        last_check_bytes = 0
-        is_first_throughput_check = True
-        
+
         while True:
             try:
                 is_interacting = self.check_interaction(self.cur_cam_metric)
@@ -231,45 +228,6 @@ class DualAdaptationEngine:
                 elif self.current_state != "STARTUP" and self.current_state != "INTERACTION":
                     buf_size = self.client.get_buffer_size()
                     now = time.time()
-                    
-                    # Cancel using estimated download time
-                    # remaining_buffer_sec = buf_size / self.client.target_fps # Can run slower due to low fps, but conservative
-                    # download_progress = self.client.get_current_download_progress()
-                    # if download_progress and (now - last_check_time >= 0.5):
-                    #     current_bytes = download_progress['bytes_downloaded']
-
-                    #     current_throughput_bps = 0.0
-                    #     if is_first_throughput_check:
-                    #         current_throughput_bps = download_progress['bytes_downloaded'] / download_progress['time_elapsed']
-                    #         is_first_throughput_check = False
-                    #     else:
-                    #         time_diff = now - last_check_time
-                    #         bytes_diff = current_bytes - last_check_bytes
-                    #         if time_diff > 0:
-                    #             current_throughput_bps = bytes_diff / time_diff
-                        
-                    #     last_check_time = now
-                    #     last_check_bytes = current_bytes
-
-                    #     if current_throughput_bps > 0:
-                    #         bytes_remaining = download_progress['total_size'] - download_progress['bytes_downloaded']
-                    #         estimated_remaining_time_sec = bytes_remaining / current_throughput_bps
-
-                    #         if 0.7 * estimated_remaining_time_sec > remaining_buffer_sec and now - time_canceled > 5:
-                    #             task_to_cancel = self.client.get_current_download_task()
-                    #             if task_to_cancel:
-                    #                 task_to_cancel.cancel()
-                    #                 time_canceled = now
-                    #                 self.force_down_switch = True
-
-                    #                 last_check_time = now
-                    #                 last_check_bytes = 0
-                    #                 is_first_throughput_check = True
-
-                    # elif not download_progress:
-                    #     last_check_time = now
-                    #     last_check_bytes = 0
-                    #     is_first_throughput_check = True
                     
                     # Cancel using buffer level
                     buffer_level = buf_size / self.client.max_buf_size
@@ -303,8 +261,8 @@ class DualAdaptationEngine:
                 print('[Client] Convert to INTERACTION mode!')
                 self.current_state = 'INTERACTION'
                 if self.use_fixed_segment == 0:
-                    self.client.change_max_buf_size(0.1 * self.config.TARGET_BUFFER_SECOND)
-                need_flush = True
+                    self.client.change_max_buf_size(2)
+                need_flush = True # intented. to check interaction detection time outside
         elif self.current_state == 'INTERACTION':
             idle_time = now - self.last_interaction_time
 
@@ -339,7 +297,7 @@ class DualAdaptationEngine:
 
         # Normal
         return 120, False, self.current_state
-    
+       
     def get_next_decision(self, current_bandwidth_bps, buffer_size):
         download_buffer_ratio = buffer_size / self.client.max_buf_size
         chosen_s_size, need_flush, current_state = self.decide_segment_size(download_buffer_ratio)
@@ -349,7 +307,7 @@ class DualAdaptationEngine:
                 chosen_s_size = 120
             elif chosen_s_size == 120:
                 chosen_s_size = 30
-            self.force_down_switch = False
+            self.force_down_switch=False
 
         if self.abr_mode == 'HYBRID':
             chosen_representation = self.abr_controller.select_representation_hybrid(current_bandwidth_bps, download_buffer_ratio)
@@ -364,6 +322,11 @@ class DualAdaptationEngine:
                                                                                     current_state)
         else: # Default Throughput based
             chosen_representation = self.abr_controller.select_representation_by_throughput(current_bandwidth_bps)
+
+        # if self.force_down_switch:
+        #     chosen_representation = self.abr_controller.get_lower_representation()
+        #     self.abr_controller.last_selected_rep_id = chosen_representation.id
+        #     self.force_down_switch = False
 
         self.last_selected_seg_size = chosen_s_size
         # last selected representation is stored by abr_controller
